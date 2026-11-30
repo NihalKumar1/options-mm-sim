@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: psuquants-options-mm
+    runtime: python
+    plan: free
+    rootDir: server
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    buildFilter:
+      paths:
+        - server/**
+        - web/**
+        - scenarios/**
+        - render.yaml
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.4

@@ -1,5 +1,7 @@
 # CLAUDE.md: PSU Quants Options Market-Making Simulator
 
+Do not write any comments or docstrings. Code files should be code only. Do not make any assumptions. Ask me questions instead of making assumptions. You can read the pusquants.com webste repo at "C:\Users\Nihal K\Documents\website" and the exchange repo at "C:\Users\Nihal K\Documents\psuquants-exchange-1".
+
 ## What this is
 A browser game for PSU Quants members. A player market-makes options on one fictional futures contract: they set a vol curve, quote every strike, take fills from **scripted, seeded** order flow, hedge with futures, and get scored at Game Over on P&L marked against a hidden "true" vol surface, minus penalties for time spent over the delta and vega limits.
 
@@ -16,8 +18,9 @@ All game logic runs **in the browser**. `web/js/engine/` is a pure, deterministi
 ## Stack
 - Frontend: plain HTML/CSS + native ES modules, **no build step, no frameworks, no runtime npm dependencies**. Charts are hand-drawn on `<canvas>`.
 - Engine tests: Node's built-in test runner (`node --test`). Node ≥ 20, dev-only.
-- Server: Python 3.11+, FastAPI + Uvicorn, SQLAlchemy; SQLite locally, Postgres in production (see SPEC §5.2, D5).
-- Deploy: Render (`render.yaml`).
+- Server: Python 3.14 (Render pins 3.14.4), FastAPI + Uvicorn, with the same pins as the exchange (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1). SQLAlchemy arrives in M7: SQLite locally, Postgres in production (see SPEC §5.2, D5).
+- Styling: system fonts; logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar, `#1800ad` primary buttons, other psuquants.com colors as needed (variables in `web/css/style.css`).
+- Deploy: Render (`render.yaml`), one web service serving static files and the API.
 - *(If a decision in SPEC §12 changes, update this section.)*
 
 ## Commands
@@ -27,7 +30,7 @@ cd server && python -m venv .venv && source .venv/bin/activate && pip install -r
 uvicorn app:app --reload --port 8000
 
 # tests
-node --test tests/js/          # engine
+node --test "tests/js/**/*.test.js"   # engine (repo root; a bare directory argument fails on Node 24)
 cd server && pytest -q         # server
 ```
 
@@ -49,7 +52,7 @@ cd server && pytest -q         # server
 - At the end of a milestone, update the "Status" section below and list any spec changes you made.
 
 ## Status
-- [ ] M0 Scaffold & deploy skeleton
+- [x] M0 Scaffold & deploy skeleton
 - [ ] M1 Pricing core
 - [ ] M2 Static option board
 - [ ] M3 Seeds, scenarios, tape & clock

@@ -40,11 +40,11 @@ Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Ak
 
 **The simulation runs entirely in the browser.** The server never runs a tick. It serves the static frontend and two tiny endpoints: post a score, and read a seed's leaderboard. With ~20 people posting once each at the end of a game, the load is trivial.
 
-**DECISION D1: Python framework.** *Proposed: FastAPI + Uvicorn*, unless the exchange uses something else (Flask, aiohttp...). In that case, match the exchange so club devs only need to know one stack.
+**D1: Python framework (settled in M0).** FastAPI + Uvicorn, matching the exchange so club devs only need to know one stack.
 
-**DECISION D2: Frontend tooling.** *Proposed: plain HTML/CSS + native ES modules, no build step*, matching the exchange (`/static/*.js`). Charts are drawn on `<canvas>` by hand, with no chart library.
+**D2: Frontend tooling (settled in M0).** Plain HTML/CSS + native ES modules, no build step, matching the exchange (`/static/*.js`). Charts are drawn on `<canvas>` by hand, with no chart library.
 
-**DECISION D3: Hosting layout.** *Proposed: one Render Python web service that serves both `/` (static) and `/api/*`.* The alternative is a Render **Static Site** for the frontend (doesn't spin down, so first load is instant) plus a separate Python web service for `/api` (needs CORS). If the API is asleep when someone posts a score, the client shows "Server waking up…" and retries.
+**D3: Hosting layout (settled in M0).** One Render Python web service that serves both `/` (static) and `/api/*`.
 
 ---
 
@@ -271,8 +271,9 @@ GET  /api/leaderboard?seed=42&limit=50
 
 ## 7. Repo layout
 
+The repo root is the project root.
 ```
-options-mm/
+./
 ├── CLAUDE.md
 ├── README.md
 ├── docs/
@@ -294,7 +295,7 @@ options-mm/
 ├── tests/js/                   ← node --test unit tests for engine
 ├── tools/simulate.mjs          ← bot runner for tuning all 100 seeds (M8)
 ├── server/
-│   ├── app.py  db.py  models.py  settings.py
+│   ├── app.py  settings.py  db.py  models.py   ← db.py, models.py added in M7
 │   ├── requirements.txt
 │   └── tests/                  ← pytest
 └── render.yaml
@@ -388,9 +389,6 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 
 | ID | Decision | Proposed default | Needed by |
 |----|----------|------------------|-----------|
-| D1 | Python framework | FastAPI (or whatever the exchange uses) | M0 |
-| D2 | Frontend tooling | Plain JS ES modules, no build | M0 |
-| D3 | Hosting layout | One Render web service for static + API | M0 |
 | D4 | Day count | 365 | M1 |
 | D5 | Leaderboard storage | Postgres via SQLAlchemy; SQLite locally | M7 |
 | D6 | Subdomain | `options.psuquants.com` | M8 |
@@ -404,3 +402,11 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 - The true vol surface drifts during the game and ends near the opening surface plus seeded noise; Game Over marks against that end surface.
 - Penalties are per step in breach (time only), for the delta and vega limits.
 - Pause allowed; no speed control.
+
+### Settled (M0)
+- D1: FastAPI + Uvicorn with the exchange's pins (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1), Python 3.14.4 on Render.
+- D2: plain HTML/CSS + native ES modules, no build step, no npm runtime dependencies.
+- D3: one Render free web service serving static files, `/scenarios`, `/healthz`, and `/api`. No CORS needed (`ALLOWED_ORIGINS` exists but is empty).
+- The repo root is the project root (no `options-mm/` wrapper).
+- Theme: logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar with navy text, `#1800ad` primary buttons, other psuquants.com colors as needed. System fonts.
+- Engine tests run with `node --test "tests/js/**/*.test.js"` (Node 24 rejects a bare directory argument).

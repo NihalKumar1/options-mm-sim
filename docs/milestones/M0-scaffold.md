@@ -26,7 +26,7 @@ Read `CLAUDE.md` and `docs/SPEC.md` (§2, §7, §12) first. We're doing **Milest
 
 **Acceptance criteria:**
 - `uvicorn app:app --reload` serves the landing page at http://localhost:8000 and `/healthz` returns `ok`.
-- `pytest -q` and `node --test tests/js/` both pass.
+- `pytest -q` and `node --test "tests/js/**/*.test.js"` both pass.
 - No npm runtime dependencies; no frontend build step (unless I picked otherwise in D2).
 
 **Don't:** implement any pricing, UI, or game logic yet.
