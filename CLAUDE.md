@@ -16,7 +16,7 @@ All game logic runs **in the browser**. `public/js/engine/` is a pure, determini
 ## Stack
 - Frontend: plain HTML/CSS + native ES modules, **no build step, no frameworks, no runtime npm dependencies**. Charts are hand-drawn on `<canvas>`.
 - Engine tests: Node's built-in test runner (`node --test`). Node ≥ 20, dev-only.
-- Server: Python 3.14 (`requires-python = "~=3.14.0"` in `pyproject.toml`), FastAPI + Uvicorn, with the same pins as the exchange (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1). Runtime pins live in both `pyproject.toml` (what Vercel installs) and `server/requirements.txt` (local, plus test deps); a pytest test keeps them in sync. SQLAlchemy arrives in M7: SQLite locally, Neon Postgres in production (see SPEC §5.2, D5).
+- Server: Python 3.14 (`requires-python = "~=3.14.0"` in `pyproject.toml`), FastAPI + Uvicorn, with the same pins as the exchange (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1). Runtime pins live in both `pyproject.toml` (what Vercel installs) and `server/requirements.txt` (local, plus test deps); a pytest test keeps them in sync. SQLAlchemy 2.1 + psycopg 3 store the leaderboard: SQLite locally, Neon Postgres in production (see SPEC §5.2, D5). The server's `ENGINE_VERSION` lives in `server/settings.py` and a test keeps it equal to the JS one.
 - Styling: system fonts; logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar, `#1800ad` primary buttons, other psuquants.com colors as needed (variables in `public/css/style.css`).
 - Deploy: Vercel. `public/` is served from the CDN (`vercel.json`: clean URLs, no-cache headers); the FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) for `/api/*` and `/healthz`. Leaderboard database: Neon free Postgres via the pooled `DATABASE_URL` set in Vercel project settings.
 - *(If a decision in SPEC §12 changes, update this section.)*
@@ -59,5 +59,5 @@ cd server && pytest -q         # server
 - [x] M4 Trading engine (spec changes: SPEC §3.9 details, §3.10 hit size / futures price / flatten, §3.11 unit-named Greek keys and edge captured, §4.1 matching / positions / trading / engine, §7, "Settled (M4)")
 - [x] M5 Combos & spread ticket (spec changes: SPEC §3.10 resting combo TTL / `tradeCombo` / leg prices, §4.1 `spreads.js`, `liveCombos`, `recentSpreadOrders`, `comboUsed`, event `source`/`counterparty`/`kind`, §6 click-to-build, combo panel, ticket and saved spreads, §7 `ui/saved.js`, "Settled (M5)")
 - [x] M6 Game Over & scoring (spec changes: SPEC §4.1 engine state `breaches`/`tally`/`gameOver`, step 6, `scoring.js` API, §5.1 counts, `pnlOwn`, limit bars in the Position panel, Game Over overlay behavior and vol table, "Settled (M6)")
-- [ ] M7 Leaderboard
+- [x] M7 Leaderboard (spec changes: SPEC §5.2 validation details, rank, `limit`, `createdAt`, client storage keys, post once per run, retry schedule, lazy `create_all`, D5 `prepare_threshold`/driver pins, §7 new files, §8 server tests, "Settled (M7)")
 - [ ] M8 Scenario library, polish, launch

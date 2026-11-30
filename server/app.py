@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from server.db import Database
+from server.scores import register_score_routes
 from server.settings import PUBLIC_DIR, load_settings
 
 mimetypes.add_type("text/javascript", ".js")
@@ -37,6 +39,7 @@ def create_app(settings=None):
     settings = settings or load_settings()
     app = FastAPI()
     app.state.settings = settings
+    app.state.db = Database(settings.database_url)
 
     if settings.allowed_origins:
         app.add_middleware(
@@ -49,6 +52,8 @@ def create_app(settings=None):
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz():
         return "ok"
+
+    register_score_routes(app)
 
     if settings.serve_static:
         for path, filename in PAGES.items():

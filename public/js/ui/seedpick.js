@@ -7,3 +7,7 @@ export function randomSeed() {
 export function playUrl(seed) {
   return `/play?seed=${seed}`;
 }
+
+export function leaderboardUrl(seed) {
+  return `/leaderboard?seed=${seed}`;
+}

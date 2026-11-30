@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 
 from server.app import PAGES
-from server.settings import PUBLIC_DIR, ROOT_DIR
+from server.settings import ENGINE_VERSION, PUBLIC_DIR, ROOT_DIR
 
 VERCEL = json.loads((ROOT_DIR / "vercel.json").read_text())
 PYPROJECT = tomllib.loads((ROOT_DIR / "pyproject.toml").read_text())
@@ -52,6 +52,13 @@ def test_vercel_entrypoint_is_the_fastapi_app():
 
 def test_python_version_is_pinned_to_3_14():
     assert PYPROJECT["project"]["requires-python"] == "~=3.14.0"
+
+
+def test_server_engine_version_matches_the_js_engine():
+    source = (PUBLIC_DIR / "js" / "engine" / "scenario.js").read_text()
+    match = re.search(r"^export const ENGINE_VERSION = (\d+);$", source, re.MULTILINE)
+    assert match
+    assert int(match.group(1)) == ENGINE_VERSION
 
 
 def test_vercel_dependency_pins_match_local_requirements():

@@ -6,6 +6,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = ROOT_DIR / "public"
 
 DEFAULT_DATABASE_URL = "sqlite:///./options-mm.sqlite"
+ENGINE_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,7 @@ class Settings:
     database_url: str
     allowed_origins: tuple[str, ...]
     serve_static: bool = True
+    engine_version: int = ENGINE_VERSION
 
 
 def parse_origins(value):

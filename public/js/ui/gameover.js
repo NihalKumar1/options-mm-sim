@@ -1,6 +1,8 @@
 import { volDecimalAt } from "../engine/volcurve.js";
 import { formatFixed, formatDollars } from "./format.js";
 import { drawSmile, drawLines } from "./charts.js";
+import { createPostScore } from "./postscore.js";
+import { leaderboardUrl } from "./seedpick.js";
 
 const YOURS_COLOR = "--link";
 const TRUE_COLOR = "--offer";
@@ -94,7 +96,7 @@ function smilePts(curvePts, strikes, F) {
   return strikes.map((K) => volDecimalAt(curvePts, K, F) * 100);
 }
 
-export function createGameOver(root, { seed, msPerStep, onPlayAgain, onNewSeed }) {
+export function createGameOver(root, { seed, engineVersion, msPerStep, onPlayAgain, onNewSeed }) {
   root.replaceChildren();
   root.hidden = true;
   let data = null;
@@ -116,27 +118,18 @@ export function createGameOver(root, { seed, msPerStep, onPlayAgain, onNewSeed }
   const charts = el("div", "gameover-charts");
   charts.append(smile.wrap, atmPath.wrap, pnlChart.wrap);
 
-  const postRow = el("div", "gameover-post");
-  const nameInput = el("input");
-  nameInput.type = "text";
-  nameInput.placeholder = "Your name";
-  nameInput.maxLength = 24;
-  nameInput.disabled = true;
-  const postBtn = button("Post score", "primary");
-  postBtn.disabled = true;
-  postRow.append(nameInput, postBtn, el("span", "gameover-soon", "Posting scores is coming soon."));
+  const post = createPostScore({ seed, engineVersion });
 
-  const leaderboardBtn = button("View leaderboard", "");
-  leaderboardBtn.disabled = true;
-  leaderboardBtn.title = "The leaderboard is coming soon";
   const actions = el("div", "gameover-actions");
   actions.append(
     button("Play again (same seed)", "primary", () => onPlayAgain()),
     button("New random seed", "", () => onNewSeed()),
-    leaderboardBtn,
+    button("View leaderboard", "", () => {
+      window.location.href = leaderboardUrl(seed);
+    }),
   );
 
-  card.append(close, heading, scenarioLine, summary, charts, postRow, actions);
+  card.append(close, heading, scenarioLine, summary, charts, post.element, actions);
   root.append(card);
 
   function renderSummary({ scenario, score, playerVol, trueEnd }) {
@@ -179,6 +172,7 @@ export function createGameOver(root, { seed, msPerStep, onPlayAgain, onNewSeed }
   function show(next) {
     data = next;
     renderSummary(next);
+    post.setScore(next.score);
     root.hidden = false;
     drawCharts();
     close.focus();

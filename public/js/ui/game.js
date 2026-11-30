@@ -92,6 +92,7 @@ export function createGame({ seed, scenario, tape, elements }) {
   const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onPause: pause, onReset: reset, onResults: () => gameOver.reopen() });
   const gameOver = createGameOver(elements.gameover, {
     seed,
+    engineVersion: scenario.engineVersion,
     msPerStep: MS_PER_STEP,
     onPlayAgain: () => reset(),
     onNewSeed: () => {
