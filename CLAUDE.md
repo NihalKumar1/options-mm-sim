@@ -55,7 +55,7 @@ cd server && pytest -q         # server
 - [x] M0 Scaffold & deploy skeleton
 - [x] M1 Pricing core
 - [x] M2 Static option board
-- [ ] M3 Seeds, scenarios, tape & clock
+- [x] M3 Seeds, scenarios, tape & clock
 - [ ] M4 Trading engine
 - [ ] M5 Combos & spread ticket
 - [ ] M6 Game Over & scoring

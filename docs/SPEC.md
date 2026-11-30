@@ -76,9 +76,9 @@ The true theo of any option at step `s` is Black-76 using `F[s]`, `T(s)`, and `t
 
 #### 3.3.1 True vol path
 - **Opening surface** `open = {atm, skew, curv}`: the implied vol surface the board opens with. The player's controls start here.
-- **Start:** `trueVol[0] = open + small seeded offset` (e.g. ATM ± up to 0.5 vol pt), so the player is slightly off from step 1.
-- **Middle:** waypoints set by the scenario type, with seeded sizes and timings (e.g. VOLSPIKE: ATM +3 to +6 pts around mid-game, then fades; SKEWSHIFT: skew steepens and partly recovers). The path is linear between waypoints, plus small per-step seeded noise.
-- **End:** `trueVol[numSteps] = open + endNoise`, where `endNoise` for each parameter is a seeded normal draw, clipped to a template range (e.g. ATM ± 1.5 pts, skew ± 0.5, curv ± 0.2). So **the surface the game is marked against at Game Over is roughly where implied vol started, plus some randomness**, even when it wandered in the middle.
+- **Start:** `trueVol[0] = open + small seeded offset`, drawn uniformly in ±`trueVolStartOffset` for each parameter (e.g. ATM ± up to 0.5 vol pt), so the player is slightly off from step 1.
+- **Middle:** waypoints set by the scenario type, with seeded sizes and timings (e.g. VOLSPIKE: ATM +3 to +6 pts around mid-game, then fades; SKEWSHIFT: skew steepens and partly recovers). The path is linear between waypoints, plus independent per-step seeded jitter `N(0, trueVolStepNoise)` on every step except 0 and `numSteps` (it doesn't accumulate).
+- **End:** `trueVol[numSteps] = open + endNoise`, where `endNoise` for each parameter is a seeded normal draw with standard deviation half the template range, clipped to that range (e.g. ATM ± 1.5 pts, so sd 0.75; skew ± 0.5; curv ± 0.2). So **the surface the game is marked against at Game Over is roughly where implied vol started, plus some randomness**, even when it wandered in the middle.
 
 ### 3.4 Pricing: Black-76
 For a future price F, strike K, time T (years), rate r and vol σ:
@@ -123,7 +123,10 @@ size = quoteSize
 - Bids are floored at 0. When `roundDown(theo − edge)` is ≤ 0, the bid is 0 with size 0 (no bid, so nobody can sell to the player at 0), shown as "—". The ask is still quoted.
 
 ### 3.7 Competitor market maker (scripted)
-- The competitor's quotes come from the tape: for each step and some strikes, `{strike, type, bid, bidSize, ask, askSize}`. They're computed from the true theo with a scripted edge, plus "aggressive episodes" where it improves inside the player's typical width.
+- The competitor's quotes come from the tape: for each step `0 … numSteps` and some strikes, `{strike, type, bid, bidSize, ask, askSize}`. They're computed from the true theo with a scripted edge, plus "aggressive episodes" where it improves inside the player's typical width.
+  - **Which strikes:** every step, calls and puts at each strike whose true call delta is inside `competitor.quoteDeltaBand` (e.g. `[0.1, 0.9]`).
+  - **Prices:** `bid = roundDown(trueTheo − edge)`, `ask = roundUp(trueTheo + edge)` to `optionTick`, size `competitor.size` on both sides. A bid ≤ 0 is 0 with size 0 (same as §3.6). `edge` is `baseEdge`, or `aggressiveEdge` during an episode.
+  - **Aggressive episodes:** `aggressiveEpisodes` of them. Each lasts a seeded length in `episodeSteps: [lo, hi]` and covers a block of `episodeStrikes` strikes centered on the ATM strike at the step it starts.
 - The competitor never reads the player's quotes, which keeps every player's market identical.
 - On the board, a strike where the competitor is strictly better than the player shows the competitor's price, and the cell loses its "you're on it" highlight (the white cell in the Akuna sim).
 
@@ -137,6 +140,19 @@ Each tape event is a customer order:
 - **Mix (per scenario):** the share of informed orders (priced from the true vol, so they lean on the player if their vol is wrong) vs noise orders (random around the true theo). Informed flow is the teaching signal: *if you keep getting lifted on calls, your vol is too low.* Because the true vol drifts, the player has to keep reading the flow all game.
 - **Arrivals:** Poisson with rate `ordersPerStep` (it can vary by regime). Strikes are weighted toward at-the-money, and the side is a coin flip. An informed order only crosses the player's quote when the player's theo is off from the true theo by more than `edge − informedAggression`, so a wrong vol shows up as one-sided fills (lifted on offers means vol is too low; hit on bids means it's too high). The tape is generated without looking at the player, so it stays the same for everyone.
 - **Spreads:** verticals, butterflies, risk reversals, straddles/strangles, with ratios. They're priced as the sum of the legs' true theos, and the limit applies to the whole package.
+- **Generation details (settled in M3):**
+  - Orders arrive at steps `1 … numSteps` (step 0 is the opening state). `id` is a sequential integer from 1 across the tape. Orders carry exactly the keys above.
+  - Informed orders use aggression `informedAggression`; each noise order draws its aggression uniformly from `[0, noiseAggression]`.
+  - A single-option order's limit is floored at one `optionTick` (nobody sells an option for nothing). Spread limits aren't floored: a risk reversal can trade at a credit.
+  - Strike weighting `gaussianDelta`: weight = `exp(−(Δcall − 0.5)² / (2·width²))`, using the true call delta at that step.
+  - Single options are the OTM option at their strike (a call if K ≥ F, a put if K < F) with probability `flow.otmShare`, otherwise the ITM one.
+  - Spread structures, with the leg width drawn as 1 or 2 strikes and the center drawn (by strike weight) only from strikes where every leg fits:
+    - vertical: OTM type, +1 at the center, −1 one width further OTM;
+    - butterfly: OTM type, 1:−2:1;
+    - risk reversal: +call above, −put below;
+    - straddle: +call, +put at the same strike;
+    - strangle: +put below, +call above.
+  - Labels: `C 370`, `C 370/380 vert`, `C 360/370/380 fly`, `RR 360P/380C`, `370 straddle`, `360/380 strangle`.
 
 ### 3.9 Matching rules (applied by the engine each step)
 For each customer order arriving at step `s`, in tape order:
@@ -150,7 +166,7 @@ For each customer order arriving at step `s`, in tape order:
 
 ### 3.10 Player-initiated trades
 - **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3).
-- **Resting combo quotes:** the tape can also post `{spread, bid, ask, size, ttlSteps}` resting quotes from "other participants". They appear in the combo panel, and the player can trade them from the spread ticket.
+- **Resting combo quotes:** the tape can also post `{id, spread: {legs, label}, bid, ask, size, ttlSteps}` resting quotes from "other participants", keyed by the step they're posted. Arrivals are Poisson with rate `restingCombos.perStep`. The structure is drawn like a customer spread, and the prices are the package's true theo ∓ a half-width drawn uniformly from `restingCombos.halfWidth: [lo, hi]`, rounded down/up to `optionTick`. Size comes from `flow.sizeDist`, and TTL from `ttlSteps: [lo, hi]`. They appear in the combo panel, and the player can trade them from the spread ticket.
 - **Futures hedge:** buy or sell N futures at `F[s] ± futuresHalfSpread` (default 1 tick). The UI has a "flatten delta" button that sends the rounded delta-neutral quantity.
 
 ### 3.11 Positions, P&L, Greeks
@@ -165,17 +181,18 @@ For each customer order arriving at step `s`, in tape order:
 
 ### 4.1 Pure functions
 All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It must run unchanged under Node for tests.
-- `prng.js`: seeded PRNG (*proposed sfc32*, seeded via a string hash such as cyrb128), plus `uniform()`, `normal()` (Box-Muller with caching), `poisson(λ)`, `weightedChoice()`, and `fork(label)` for independent sub-streams. **`Math.random` is banned in the engine.** (The UI may use it, but only to pick a random seed number.)
-- `seed.js`: `parseSeed(input)` → integer 1–100 or an error.
-- `scenario.js`: `generateScenario(seed, templates)` → a concrete scenario object (§4.2).
+- `prng.js`: `createRng(seedString)` → sfc32 seeded via cyrb128, with `uniform()`, `normal()` (Box-Muller with caching), `int(lo, hi)` (inclusive), `poisson(λ)`, `weightedChoice(items, weights)`, and `fork(label)`. A fork is `createRng(seedString + "/" + label)`, so it doesn't depend on how many draws the parent has taken. Also `hashString(str)` → 32 hex chars. **`Math.random` is banned in the engine** (and so are `Date.now`, `new Date` and `performance.now`; a test greps for them). The UI may use `Math.random`, but only to pick a random seed number (`ui/seedpick.js`).
+- `seed.js`: `SEED_MIN`/`SEED_MAX`, `parseSeed(input)` → integer 1–100. It accepts integers, or strings of digits after trimming; anything else throws "Seed must be a whole number from 1 to 100, got …".
+- `scenario.js`: `ENGINE_VERSION`, `generateScenario(seed, templates)` → a concrete scenario object (§4.2, §9), and `validateScenario` (from `validate.js`), which throws a clear error naming the field.
+- `hash.js`: `stableHash(value)` (sorted keys; Maps as sorted entries). `market.js`: `regimeAt`, `daysToExpiryAt`, `tYearsAt`, `trueQuote`. `truevol.js`, `flow.js` and `competitor.js` build their parts of the tape. `queue.js`: `createActionQueue()` → `{push(action, step), pending(), drain(), clear(), size()}`.
 - `pricing.js`: `DAYS_PER_YEAR` (252), `tYearsFromDays(days)`, `normCdf`/`normPdf`, `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }` (price in points, delta per point of F, gamma per point², vega in points per vol point, theta in points per trading day), `roundToTick(x, tick, mode)` (`"down" | "up" | "nearest"`, nearest breaks half-ticks toward +∞), `toEighths(x)` (nearest eighth, reduced fractions: `"14 7/8"`, `"14 1/2"`, `"3/8"`, `"14"`) and `fromEighths(str)`.
 - `volcurve.js`: `volDecimalAt(curvePts, K, F, volFloorPts = 1.0)` → decimal vol, `bump(curvePts, field, deltaPts)` → new object, `slopePerSkewPt(type, F, K, tYears, r, curvePts)` → points per 1.0 skew point.
 - `state.js`: `initPlayerState(scenario)` → `{ volParams, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`volParams` in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {field, deltaPts}`, `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It throws on malformed actions.
 - `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. M4 adds fills, Greeks and P&L.
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
-- `tape.js`: `buildTape(scenario, seed) → Tape`. It precomputes *everything* that doesn't depend on the player: `F[]`, `trueVol[]`, customer orders by step, competitor quotes by step, and resting combo quotes.
-- `engine.js`: `initState(scenario, tape)` and `step(state, actions) → { state, events }`.
+- `tape.js`: `buildTape(scenario, seed)` → `{ F, trueVol, orders: Map<step, Order[]>, competitorQuotes: Map<step, Quote[]>, restingCombos: Map<step, Combo[]> }`. It precomputes *everything* that doesn't depend on the player, using `createRng("tape:" + seed)` with forks `futures`, `trueVol`, `flow`, `competitor` and `combos`. `F` and `trueVol` have `numSteps + 1` raw-float entries. It also exports `buildFuturesPath(scenario, rng)` and `tapeHash(tape)`. In the GBM, the move from step s to s+1 uses the realized-vol regime in force at s, and a jump at step j multiplies `F[j]` by `1 + pct`.
+- `engine.js`: `initState(scenario, tape)` → `{ scenario, tape, strikes, step, F, daysToExpiry, tYears, player }`. `step(state, actions)` → `{ state, events }` applies the actions, then advances the clock, then emits `{type: "ordersArrived", step, orders}`; it throws once the game is over. Also `isFinished(state)`, `applyPlayerActions(player, actions, optionTick)` and `stateHash(state)`.
 - `scoring.js`: breach-step counting and the final score.
 
 ### 4.2 Seeds and scenario generation
@@ -188,6 +205,7 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 ### 4.3 Actions
 - Every player input (vol tick, edge/size change, pull/requote, hit/lift, futures trade, spread ticket trade) becomes an **action** `{step, type, payload}`.
 - Actions are **queued and applied at the start of the next step**, in the order they were made. This keeps `step()` deterministic and easy to test: `(seed, actions)` always produces the same game. Nothing about the action list is sent to the server.
+- **Preview:** the board and controls render the engine's player state with the queued actions applied to a copy (`applyPlayerActions`), plus an "N queued" badge, so inputs show up immediately, even while paused. These are exactly the quotes the next step will use. The UI trial-applies each action before queueing it and drops malformed ones.
 
 ### 4.4 Game loop (UI side)
 ```
@@ -300,10 +318,13 @@ The repo root is the project root.
 │   ├── index.html  play.html  leaderboard.html  manual.html
 │   ├── css/style.css
 │   ├── js/
-│   │   ├── engine/  prng.js seed.js scenario.js pricing.js volcurve.js strikes.js state.js
-│   │   │            tape.js engine.js matching.js positions.js spreads.js scoring.js
-│   │   ├── ui/      board.js controls.js riskpanel.js combos.js ticket.js charts.js hud.js gameover.js
+│   │   ├── engine/  prng.js seed.js scenario.js validate.js pricing.js volcurve.js strikes.js state.js
+│   │   │            hash.js market.js truevol.js flow.js competitor.js tape.js queue.js engine.js
+│   │   │            matching.js positions.js spreads.js scoring.js
+│   │   ├── ui/      board.js controls.js overrides.js riskpanel.js combos.js ticket.js charts.js hud.js
+│   │   │            orders.js game.js seedpick.js gameover.js
 │   │   ├── api.js
+│   │   ├── landing.js
 │   │   └── main.js
 │   └── scenarios/
 │       ├── index.json              ← ordered list of template ids
@@ -331,17 +352,24 @@ The repo root is the project root.
 ## 9. Shapes
 
 ### 9.1 Scenario template (excerpt)
-A field is either a fixed value or a `{min, max}` range that the seed draws from.
+A field is either a fixed value or a range that the seed draws from: `{min, max}` or `{min, max, tick}`.
+- A `tick` rounds the draw to that grid (min and max must be on it).
+- `step` and `fromStep` ranges always draw whole numbers.
+- Any other range without a tick stays a raw float.
+- **Exception:** `flow.sizeDist` is a per-order distribution, so it is *not* resolved; it stays `{min, max}` and `tape.js` draws each order's size from it.
+- Two-number arrays (`ttlSteps`, `episodeSteps`, `quoteDeltaBand`, `halfWidth`) are also per-event `[low, high]` ranges that stay as they are.
+
+The full template files live in `public/scenarios/templates/`.
 ```json
 {
   "id": "VOLSPIKE",
   "title": "Vol spike",
   "description": "A sharp move mid-game sends implied vol up, then it fades back.",
   "weight": 1,
-  "underlying": { "symbol": "PSQ", "F0": { "min": 300, "max": 450 }, "futuresTick": 0.25, "futuresHalfSpread": 0.25 },
+  "underlying": { "symbol": "PSQ", "F0": { "min": 300, "max": 450, "tick": 0.25 }, "futuresTick": 0.25, "futuresHalfSpread": 0.25 },
   "options": { "strikeStepPct": 0.027, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100 },
-  "time": { "numSteps": 300, "daysAtStart": { "min": 30, "max": 90 }, "daysPerStep": 0.01, "rate": 0.05 },
-  "openVol": { "atm": { "min": 16, "max": 28 }, "skew": { "min": -4, "max": -1.5 }, "curv": { "min": 0.4, "max": 1.2 } },
+  "time": { "numSteps": 300, "daysAtStart": { "min": 30, "max": 90, "tick": 1 }, "daysPerStep": 0.01, "rate": 0.05 },
+  "openVol": { "atm": { "min": 16, "max": 28, "tick": 0.1 }, "skew": { "min": -4, "max": -1.5, "tick": 0.1 }, "curv": { "min": 0.4, "max": 1.2, "tick": 0.05 } },
   "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
   "trueVolWaypoints": [
     { "step": { "min": 130, "max": 170 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
@@ -349,21 +377,25 @@ A field is either a fixed value or a `{min, max}` range that the seed draws from
   ],
   "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
   "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
-  "realizedVol": [ { "fromStep": 0, "vol": { "min": 0.14, "max": 0.22 } }, { "fromStep": "waypoint0", "vol": { "min": 0.28, "max": 0.4 } } ],
-  "drift": 0,
+  "realizedVol": [ { "fromStep": 0, "volDecimal": { "min": 0.14, "max": 0.22 } }, { "fromStep": "waypoint0", "volDecimal": { "min": 0.28, "max": 0.4 } } ],
+  "driftPerYear": 0,
   "jumps": [ { "step": "waypoint0", "pct": { "min": -0.04, "max": -0.015 } } ],
   "playerStart": { "edge": 0.25, "quoteSize": 20 },
   "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
   "flow": { "...": "see 9.2" },
-  "competitor": { "baseEdge": 0.35, "size": 10, "aggressiveEpisodes": 1 },
-  "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40] },
+  "competitor": { "baseEdge": 0.35, "aggressiveEdge": 0.15, "size": 10, "aggressiveEpisodes": 1, "episodeSteps": [15, 40], "episodeStrikes": 5, "quoteDeltaBand": [0.1, 0.9] },
+  "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5] },
   "risk": { "deltaLimit": 50, "vegaLimit": 5000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
 }
 ```
-Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface. A step written as `"waypoint0"` means "the resolved step of the first waypoint", so the jump and the realized-vol change land when the vol spike does. The end point is always `open + endNoise` (§3.3.1). Strikes are centered on the round number nearest `F0`.
+- Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface (missing ones default to 0).
+- A step written as `"waypoint0"` means "the resolved step of the first waypoint", so the jump and the realized-vol change land when the vol spike does.
+- The end point is always `open + endNoise` (§3.3.1).
+- `realizedVol[].volDecimal` and `driftPerYear` are annualized decimals (0.18 = 18%); `jumps[].pct` is a fraction of F.
+- **Strikes:** the strike step is `F0 × strikeStepPct` snapped to the nearest of {1, 2, 2.5, 5, 10, 20, 25, 50, 100}. The strikes are centered on F0 rounded to that step (exact halves round down, matching `atmStrike`), with `(numStrikes − 1)/2` steps on each side. `numStrikes` must be odd, and the lowest strike must be positive.
 
 ### 9.2 Concrete scenario (output of `generateScenario`)
-Same structure with every range replaced by a number, plus `seed`, `templateId`, `engineVersion`, resolved `options.strikeMin`, `options.strikeMax` and `options.strikeStep` (which `buildStrikes` turns into the strike list), and resolved waypoint steps. Flow block example:
+Same structure with every range replaced by a number (except `flow.sizeDist`, §9.1), plus `seed`, `templateId`, `engineVersion`, resolved `options.strikeMin`, `options.strikeMax` and `options.strikeStep` (which `buildStrikes` turns into the strike list), and resolved waypoint steps. The template's `id` and `weight` are dropped. `generateScenario` runs `validateScenario` on the result. Flow block example:
 ```json
 "flow": {
   "ordersPerStep": [ { "fromStep": 0, "rate": 0.6 }, { "fromStep": 152, "rate": 1.2 } ],
@@ -371,7 +403,8 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
   "sizeDist": { "min": 5, "max": 50 },
   "spreadShare": 0.3,
   "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle"],
-  "strikeWeighting": { "type": "gaussianDelta", "width": 0.25 }
+  "strikeWeighting": { "type": "gaussianDelta", "width": 0.25 },
+  "otmShare": 0.8
 }
 ```
 
@@ -429,6 +462,23 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 ### Settled (hosting move, after M1)
 - D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
 - D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
+
+### Settled (M3)
+- **Templates and seeds:** `public/scenarios/index.json` is `["CALM", "VOLSPIKE"]`, both with weight 1 (M8 adds the rest and tunes the mix). `engineVersion` stays 1, because no seed produced a game before M3.
+- **Ranges:** ranges may carry a `tick`; step fields draw whole numbers; `flow.sizeDist` is exempt from resolution (§9.1).
+- **Strikes:** the strike step snaps to a nice number, and the strikes are centered on F0 (§9.1).
+- **Unit renames:** `realizedVol[].vol` → `volDecimal`, `drift` → `driftPerYear`.
+- **True vol:** uniform start offset; end noise N(0, range/2) clipped to the range; independent per-step jitter, none at the endpoints (§3.3.1).
+- **Order flow:** noise aggression is uniform in `[0, noiseAggression]`; single options are OTM with probability `otmShare`; single-option limits are floored at one tick (§3.8).
+- **Competitor:** quotes a near-the-money delta band every step, with seeded aggressive episodes (§3.7).
+- **New template fields:** `competitor.{aggressiveEdge, episodeSteps, episodeStrikes, quoteDeltaBand}`, `flow.otmShare`, `restingCombos.halfWidth`. Resting combos carry an `id` (§3.10).
+- **Action queue:** the UI previews queued actions on the board, with an "N queued" badge (§4.3).
+- **Pages:**
+  - `/play` with no seed picks one and rewrites the URL with `history.replaceState`.
+  - `/play` with an invalid seed shows an error with a link home and a "Play a random seed" button.
+  - The landing page has [Start game], a seed box with inline validation, and a leaderboard link (the how-to-play summary is M8).
+- **Clock and controls:** the HUD clock shows elapsed game time (`m:ss / 5:00`, `MS_PER_STEP = 1000` in `ui/game.js`). Space toggles pause. The clock stops at step N with "Finished" (the Game Over screen is M6).
+- **Cross-browser determinism:** two tabs in the same browser are bit-identical. Different JS engines may differ in the last bit of `Math.exp`/`log`/`cos`, which could in principle flip a weighted choice; the odds (~1e-15 per draw) are too small to engineer around.
 
 ### Settled (M2)
 - The M2 board fixture is `public/scenarios/fixtures/board-test.json`: F0 370, 31 strikes 220–520 by 10 (centered on F0), 60 trading days, r 5%, opening vol 21 / −3 / 0.8, edge 0.25, size 20. It has `seed: null`, `templateId: "BOARD_TEST"`, `engineVersion: 1`.
