@@ -38,7 +38,7 @@ cd server && pytest -q         # server
 2. **Nothing the market does depends on the player.** `generateScenario(seed)` and `buildTape(scenario, seed)` run once, up front, with no access to player state.
 3. **Actions apply only at step boundaries**, in queue order. Every player input goes through the action queue, which keeps `step()` deterministic and testable.
 4. **The engine is pure.** No DOM, no `window`, no `fetch` in `web/js/engine/`. Engine modules must import cleanly under Node.
-5. **Units:** vol params are in vol points (21.0 = 21%); `T` is in years (days/365); vega is $ per vol point; prices are decimal internally, with eighths for display only; dollar values = points × `multiplier`.
+5. **Units:** vol params are in vol points (21.0 = 21%); `T` is in years (trading days/252, `tYearsFromDays`); vega is $ per vol point; prices are decimal internally, with eighths for display only; dollar values = points × `multiplier`.
 6. **Bump `engineVersion`** whenever a change would alter what any seed produces (templates, `scenarios/index.json`, generation, tape, matching, or scoring), and say so in the commit message. The leaderboard only shows scores from the current version.
 7. **Don't add anti-cheat.** No score verification, action-log uploads, rate limits, or attempt limits. Server validation is basic input sanity only (SPEC §5.2).
 8. Keep files small and focused (UI modules under ~300 lines). Prefer clear names over cleverness.
@@ -53,7 +53,7 @@ cd server && pytest -q         # server
 
 ## Status
 - [x] M0 Scaffold & deploy skeleton
-- [ ] M1 Pricing core
+- [x] M1 Pricing core
 - [ ] M2 Static option board
 - [ ] M3 Seeds, scenarios, tape & clock
 - [ ] M4 Trading engine
