@@ -1,0 +1,406 @@
+# PSU Quants Options Market-Making Simulator: Design Spec
+
+Status: draft v0.2. Items marked **DECISION** are open. Each one has a *proposed default*, so work can start, but confirm or change them before the milestone that depends on them (see §12).
+
+Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Akuna Capital options market-maker simulator", 2019). We copy the *ideas* (option board, vol controls, position Greeks, combos, live market) and build our own web version.
+
+---
+
+## 1. Goals
+
+- A browser game where a player market-makes options on one futures contract: keep a vol curve, quote every strike, take fills from scripted order flow, hedge, and manage risk.
+- **Seeds 1–100.** A seed number alone defines the whole game: scenario type, market parameters, futures path, hidden "true" vol path, every customer order, and the competitor's quotes.
+- **Starting a game** picks a random seed (1–100) by default. Players can type in a specific seed instead, e.g. so a whole meeting plays seed 42.
+- **Club meetings:** ~20 people play the same seed, each on their own clock. Two players on the same seed face exactly the same market; only their own quotes and actions differ.
+- **Super-light leaderboard:** finish a game, type a name, post the score. One board per seed, showing each name's best score. Retries are allowed, and every run can be posted. Nothing is live: no rooms, no sockets, no auto-refresh.
+- **Scoring:** at Game Over, the final P&L is marked against the hidden true vol surface, minus explicit penalties for how long the delta and vega limits were breached.
+- Lives at its own subdomain (proposed `options.psuquants.com`), linked from a new tab page on psuquants.com, the same way `exchange.html` links to `exchange.psuquants.com`.
+
+### Non-goals
+- Anti-cheat of any kind (score verification, action-log uploads, rate limits, one-attempt rules). The leaderboard trusts what the browser posts.
+- Real market data, real money, or accounts with passwords.
+- Multiple underlyings or expiries (one future, one expiry per seed).
+- Players trading against each other. Each player sees only the scripted market.
+
+---
+
+## 2. Architecture
+
+```
+ Browser (all game logic)                          Python server (Render)
+ ┌──────────────────────────────────┐             ┌──────────────────────────┐
+ │ UI (board, controls, charts)     │             │ serves /web static files  │
+ │        │ actions        ▲ state  │             │ POST /api/scores          │
+ │        ▼                │        │  POST once  │ GET  /api/leaderboard     │
+ │ Engine (pure, deterministic)     │ ──────────► │ GET  /healthz             │
+ │  prng · scenario · pricing       │  name+score │ DB: one `scores` table    │
+ │  volcurve · tape · engine · score│             └──────────────────────────┘
+ └──────────────────────────────────┘
+```
+
+**The simulation runs entirely in the browser.** The server never runs a tick. It serves the static frontend and two tiny endpoints: post a score, and read a seed's leaderboard. With ~20 people posting once each at the end of a game, the load is trivial.
+
+**DECISION D1: Python framework.** *Proposed: FastAPI + Uvicorn*, unless the exchange uses something else (Flask, aiohttp...). In that case, match the exchange so club devs only need to know one stack.
+
+**DECISION D2: Frontend tooling.** *Proposed: plain HTML/CSS + native ES modules, no build step*, matching the exchange (`/static/*.js`). Charts are drawn on `<canvas>` by hand, with no chart library.
+
+**DECISION D3: Hosting layout.** *Proposed: one Render Python web service that serves both `/` (static) and `/api/*`.* The alternative is a Render **Static Site** for the frontend (doesn't spin down, so first load is instant) plus a separate Python web service for `/api` (needs CORS). If the API is asleep when someone posts a score, the client shows "Server waking up…" and retries.
+
+---
+
+## 3. Market model
+
+### 3.1 Instruments
+- **Underlying:** one futures contract, e.g. "PSQ" (fictional). Initial price `F0` comes from the generated scenario (e.g. 370).
+- **Options:** European calls and puts on the future, with one expiry. Strikes run from `strikeMin` to `strikeMax` in steps of `strikeStep` (e.g. 260 to 560 by 10, which is 31 strikes).
+- **Multiplier:** `multiplier` dollars per point (*proposed default 100*, D7). It's used for P&L and dollar Greeks.
+- **Tick sizes:** option prices tick at `optionTick` (default 0.05). The display can toggle between decimals and eighths, but internally everything is decimal. Futures tick at `futuresTick` (default 0.25).
+
+### 3.2 Time
+- One game = `numSteps` discrete **steps** (default 300).
+- Real-time pacing: `msPerStep` = 1000 ms, so a game takes about 5 minutes. There's no speed control, so everyone's game takes the same time. **Pause is allowed** (as in the Akuna sim).
+- Time to expiry at step `s`: `daysToExpiry(s) = daysAtStart − s · daysPerStep`, and `T = daysToExpiry / 365`. (**DECISION D4:** 365 calendar days vs 252 trading days. *Proposed: 365.* It doesn't change gameplay, only the size of theta.)
+- Interest rate `r` is constant per scenario (default 0.05). With futures options it only enters through discounting.
+
+### 3.3 Hidden "true" market (from the tape)
+For every step `s = 0 … numSteps` the tape holds:
+- `F[s]`: futures price. It follows GBM, `F[s+1] = F[s] · exp(μΔt − ½σ_r²Δt + σ_r√Δt · Z)`, where `σ_r` is the realized vol (it can change by regime), `μ` is an optional drift (used by trend scenarios), `Δt = daysPerStep/365`, and `Z ~ N(0,1)` comes from the seeded PRNG. Optional scripted jumps: `{step, pct}`.
+- `trueVol[s]`: the true vol-surface parameters `{atm, skew, curv}`. **They drift during the game** along a seeded path (§3.3.1). The player never sees these numbers and has to *infer* them from the order flow.
+
+The true theo of any option at step `s` is Black-76 using `F[s]`, `T(s)`, and `trueVol[s]` evaluated at that strike.
+
+#### 3.3.1 True vol path
+- **Opening surface** `open = {atm, skew, curv}`: the implied vol surface the board opens with. The player's controls start here.
+- **Start:** `trueVol[0] = open + small seeded offset` (e.g. ATM ± up to 0.5 vol pt), so the player is slightly off from step 1.
+- **Middle:** waypoints set by the scenario type, with seeded sizes and timings (e.g. VOLSPIKE: ATM +3 to +6 pts around mid-game, then fades; SKEWSHIFT: skew steepens and partly recovers). The path is linear between waypoints, plus small per-step seeded noise.
+- **End:** `trueVol[numSteps] = open + endNoise`, where `endNoise` for each parameter is a seeded normal draw, clipped to a template range (e.g. ATM ± 1.5 pts, skew ± 0.5, curv ± 0.2). So **the surface the game is marked against at Game Over is roughly where implied vol started, plus some randomness**, even when it wandered in the middle.
+
+### 3.4 Pricing: Black-76
+For a future price F, strike K, time T (years), rate r and vol σ:
+```
+d1 = (ln(F/K) + ½σ²T) / (σ√T)
+d2 = d1 − σ√T
+DF = e^(−rT)
+Call = DF · (F·N(d1) − K·N(d2))
+Put  = DF · (K·N(−d2) − F·N(−d1))
+Δ_call = DF·N(d1)        Δ_put = −DF·N(−d1)
+Γ      = DF·n(d1) / (F·σ·√T)
+Vega   = DF·F·n(d1)·√T / 100          (per 1 vol point)
+Theta  = theo(T − 1/365) − theo(T)    (per calendar day, computed numerically)
+```
+`N` is the standard normal CDF and `n` is the PDF. Implement `N` with a high-precision erf approximation (e.g. W. J. Cody's, or Abramowitz-Stegun 7.1.26 at minimum). Test it against known values.
+
+Edge cases: when T ≤ 0 or σ ≤ 0, return intrinsic value, delta 0/±DF, and gamma = vega = 0.
+
+### 3.5 Vol curve (player's and true)
+Parameterized by `{atm, skew, curv}` in vol points (e.g. atm = 21.0 means 21%):
+```
+m(K)  = ln(K / F) / 0.10                    (moneyness in units of 10% log-moneyness)
+σ(K)  = (atm + skew·m + curv·m²) / 100      (floored at volFloor, e.g. 1%)
+```
+- The curve **floats with the current future F** (sticky-moneyness). When F moves, each strike's vol changes along the skew. That's realistic, and it means the player only has to manage three numbers.
+- Sign convention: with a negative skew, low strikes (OTM puts) carry higher vol. Pressing Skew ▲ makes skew less negative, so OTM puts get cheaper and OTM calls dearer.
+- Player controls (as in the Akuna sim): ATM up/down buttons (`atmTick`, default 0.10 vol pts), Skew up/down (`skewTick`, default 0.10), and Curv up/down (`curvTick`, default 0.05). The tick sizes are editable in a settings panel.
+- **Slope Greek:** the sensitivity to the skew parameter, `∂price/∂skew` per 1.0 skew point (computed by a numerical bump), summed over the position.
+
+### 3.6 Player quotes
+For each strike and each type (call/put):
+```
+bid = roundDown(theo_player − edge, optionTick)
+ask = roundUp  (theo_player + edge, optionTick)
+size = quoteSize
+```
+- `edge` is set globally, with optional per-strike overrides, and has a minimum of one tick. A vega-scaled edge (`edge = max(minEdge, edgeVegaMult · vega)`) is a stretch goal.
+- `quoteSize` is set globally, with per-strike override. A size of 0 pulls that quote.
+- A "pull all" kill switch zeroes every quote, and a "requote" restores them.
+- Bids are floored at 0. A bid ≤ 0 is shown as "—".
+
+### 3.7 Competitor market maker (scripted)
+- The competitor's quotes come from the tape: for each step and some strikes, `{strike, type, bid, bidSize, ask, askSize}`. They're computed from the true theo with a scripted edge, plus "aggressive episodes" where it improves inside the player's typical width.
+- The competitor never reads the player's quotes, which keeps every player's market identical.
+- On the board, a strike where the competitor is strictly better than the player shows the competitor's price, and the cell loses its "you're on it" highlight (the white cell in the Akuna sim).
+
+### 3.8 Customer order flow (scripted)
+Each tape event is a customer order:
+```
+{ step, id, kind: "option"|"spread", legs: [{strike, type, ratio}],
+  side: "buy"|"sell", size, limit, label }
+```
+- **Limit** = the order's true theo *at that step* + `side · aggression`, where aggression comes from the scenario (informed flow uses small aggression, noise flow is wider). A buy order's limit is the most it will pay; a sell order's limit is the least it will accept.
+- **Mix (per scenario):** the share of informed orders (priced from the true vol, so they lean on the player if their vol is wrong) vs noise orders (random around the true theo). Informed flow is the teaching signal: *if you keep getting lifted on calls, your vol is too low.* Because the true vol drifts, the player has to keep reading the flow all game.
+- **Arrivals:** Poisson with rate `ordersPerStep` (it can vary by regime). Strikes are weighted toward at-the-money, and the side is a coin flip. An informed order only crosses the player's quote when the player's theo is off from the true theo by more than `edge − informedAggression`, so a wrong vol shows up as one-sided fills (lifted on offers means vol is too low; hit on bids means it's too high). The tape is generated without looking at the player, so it stays the same for everyone.
+- **Spreads:** verticals, butterflies, risk reversals, straddles/strangles, with ratios. They're priced as the sum of the legs' true theos, and the limit applies to the whole package.
+
+### 3.9 Matching rules (applied by the engine each step)
+For each customer order arriving at step `s`, in tape order:
+1. Compute the player's best price for the order:
+   - single option: the player's ask for a buy, bid for a sell;
+   - spread: the sum of the player's leg quotes in the direction of the trade (customer buys the spread → buys legs with positive ratio at the player's ask and sells legs with negative ratio at the player's bid). The player's spread size = min over legs of floor(quoteSize / |ratio|).
+2. Compute the competitor's best price the same way (spreads: only if the competitor quotes every leg).
+3. If neither price crosses the limit, the order goes unfilled and is logged as "no trade" in the ticker.
+4. Otherwise, whoever has the better price gets filled, up to their size. **Ties: the player wins** (*proposed*; it gives cleaner feedback and is tunable). Any remainder goes to the other side if their price also crosses.
+5. The player's fills trade at the player's prices; per leg, the price is the leg's quote. Each fill goes into the trade list. Every fill (player or competitor) goes into the market-trades ticker.
+
+### 3.10 Player-initiated trades
+- **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3).
+- **Resting combo quotes:** the tape can also post `{spread, bid, ask, size, ttlSteps}` resting quotes from "other participants". They appear in the combo panel, and the player can trade them from the spread ticket.
+- **Futures hedge:** buy or sell N futures at `F[s] ± futuresHalfSpread` (default 1 tick). The UI has a "flatten delta" button that sends the rounded delta-neutral quantity.
+
+### 3.11 Positions, P&L, Greeks
+- Position per instrument (calls and puts per strike, futures), plus cash.
+- **Net per-strike position** (the "T Pos" column) = call position + put position at the same strike, because a call and a put at the same strike are equivalent once the future hedge is accounted for (put-call parity). Show the call/put split in a tooltip.
+- **Live P&L during the game** = cash + Σ position · mark · multiplier, where the mark for options is the *player's own theo* (that's how desks look at "theoretical edge"). The **true** P&L is revealed only at Game Over (§5.1).
+- **Position Greeks** (left panel): Delta (futures-equivalent contracts), Gamma, $Gamma (= Γ·F²/100·multiplier, the $ delta change per 1% move), Vega ($ per vol pt), Slope ($ per skew pt), Theta ($ per day), P&L.
+
+---
+
+## 4. Engine design
+
+### 4.1 Pure functions
+All engine code lives in `web/js/engine/` and is **pure and DOM-free**. It must run unchanged under Node for tests.
+- `prng.js`: seeded PRNG (*proposed sfc32*, seeded via a string hash such as cyrb128), plus `uniform()`, `normal()` (Box-Muller with caching), `poisson(λ)`, `weightedChoice()`, and `fork(label)` for independent sub-streams. **`Math.random` is banned in the engine.** (The UI may use it, but only to pick a random seed number.)
+- `seed.js`: `parseSeed(input)` → integer 1–100 or an error.
+- `scenario.js`: `generateScenario(seed, templates)` → a concrete scenario object (§4.2).
+- `pricing.js`: Black-76 price and Greeks, normal CDF/PDF, tick rounding.
+- `volcurve.js`: `volAt(params, K, F)`, bump helpers, slope.
+- `tape.js`: `buildTape(scenario, seed) → Tape`. It precomputes *everything* that doesn't depend on the player: `F[]`, `trueVol[]`, customer orders by step, competitor quotes by step, and resting combo quotes.
+- `engine.js`: `initState(scenario, tape)` and `step(state, actions) → { state, events }`.
+- `scoring.js`: breach-step counting and the final score.
+
+### 4.2 Seeds and scenario generation
+- A **seed** is an integer from **1 to 100**. It's the only thing a player needs to share ("everyone play seed 42").
+- **Scenario templates** live in `scenarios/templates/*.json` and are listed in a fixed order in `scenarios/index.json`. Each template is a scenario type (e.g. CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE). It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
+- `generateScenario(seed, templates)` uses `rng = createRng("scenario:" + seed)`. It (1) picks a template by weight, then (2) draws every ranged field. The output is a concrete scenario object (shape in §9). `buildTape` then uses a separate stream, `createRng("tape:" + seed)`, with forks per component.
+- Changing templates, `index.json`, or generation logic changes what every seed means. That requires bumping `engineVersion` (§5.2).
+- The HUD shows the seed number. The scenario type and description are revealed on the Game Over screen (so the player has to read the market rather than the label). *Tunable if you'd rather show it up front.*
+
+### 4.3 Actions
+- Every player input (vol tick, edge/size change, pull/requote, hit/lift, futures trade, spread ticket trade) becomes an **action** `{step, type, payload}`.
+- Actions are **queued and applied at the start of the next step**, in the order they were made. This keeps `step()` deterministic and easy to test: `(seed, actions)` always produces the same game. Nothing about the action list is sent to the server.
+
+### 4.4 Game loop (UI side)
+```
+every 1000 ms (unless paused):
+  actions = drainQueue()
+  { state, events } = engine.step(state, actions)
+  render(state, events)
+  if state.step == numSteps: gameOver()
+```
+
+---
+
+## 5. Scoring and leaderboard
+
+### 5.1 Game Over score
+At Game Over (after the final step):
+```
+pnlTrue       = cash
+              + Σ option position · trueTheo(F[N], T(N), trueVol[N]) · multiplier
+              + futures position · F[N] · multiplier   (futures cash already in `cash`)
+deltaBreachSteps = number of steps where |Δ|    > deltaLimit
+vegaBreachSteps  = number of steps where |Vega| > vegaLimit
+penalty       = deltaPenaltyPerStep · deltaBreachSteps
+              + vegaPenaltyPerStep  · vegaBreachSteps
+score         = pnlTrue − penalty
+```
+- `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the opening implied vol plus seeded noise (§3.3.1).
+- **Penalties count time in breach only**, not how far over the limit you are. Being 1 contract over costs the same per step as being 500 over. Breaches are checked once per step, after that step's fills and actions.
+- The limits and per-step penalties come from the scenario template (ranged by seed if desired), e.g. `deltaLimit: 50` contracts, `vegaLimit: $5,000/vol pt`, `deltaPenaltyPerStep: $100`, `vegaPenaltyPerStep: $100`.
+- The HUD shows live limit bars for |Δ| and |Vega| (amber at 80%, red when breached), each with a running "steps in breach" counter and the penalty so far.
+- **The Game Over screen shows:**
+  - scenario type and description, now revealed;
+  - P&L at own theo vs **P&L at the true surface**;
+  - the hidden true vol surface vs the player's final surface (numbers, plus a smile chart overlay), and the true ATM path over the game vs the player's ATM;
+  - "Delta limit breached for X steps (X s) → −$…", and the same for vega;
+  - final score, number of fills, volume, edge captured;
+  - a name box + [Post score], [Play again (same seed)], [New random seed], and [View leaderboard].
+
+### 5.2 Leaderboard (super light)
+**One table:**
+```
+scores(id, seed INT 1–100, name TEXT, score REAL, pnl_true REAL,
+       penalty REAL, engine_version INT, created_at TIMESTAMP)
+```
+**Two endpoints:**
+```
+POST /api/scores        { seed, name, score, pnlTrue, penalty, engineVersion }
+                        → { ok: true, rank }     (rank among best-per-name for that seed)
+GET  /api/leaderboard?seed=42&limit=50
+                        → [{ rank, name, score, pnlTrue, penalty, createdAt }]
+```
+- **Best run per name:** every posted run is stored, and the leaderboard shows each name's single best score for that seed. Names are matched case-insensitively after trimming. On ties, the earlier post ranks higher.
+- **Retries are fine:** players can replay any seed and post as many times as they like.
+- **Only basic input sanity**, to keep the data clean (not anti-cheat): seed must be an integer 1–100, name 1–24 characters with HTML/control characters stripped, numbers must be finite. Reject anything else with a 400.
+- The leaderboard only shows rows whose `engine_version` matches the current version, so old scores don't mix with a re-tuned game.
+- No live updates: the leaderboard page loads once, and there's a manual Refresh button.
+- The client remembers the last name used (`localStorage`, in try/catch).
+- **DECISION D5: Storage.** *Proposed: Postgres* (Render Postgres, or Neon/Supabase free tier) via SQLAlchemy, with SQLite locally for development. A plain SQLite file on a Render free web service is **wiped on every deploy or restart**, so it only works with a paid persistent disk. Check Render's current free-tier limits before choosing.
+
+---
+
+## 6. UI layout (one screen, desktop first)
+
+```
+┌ HUD: Seed 42 · step 123/300 · clock · F 369.25 ▲ · DTE 62.4 · r 5% · [Start][Pause][Reset] ┐
+├───────────────┬───────────────────────────────────────────────┬────────────────────────┤
+│ Position      │ OPTION BOARD                                   │ Trade list             │
+│  Δ  Γ $Γ      │ Call side:  Θ Γ Vol Δ BidQ Bid Theo Ask AskQ   │ (your fills)           │
+│  Vega Slope   │ │ STRIKE │ T Pos │                             │                        │
+│  Θ  P&L       │ Put side:   BidQ Bid Theo Ask AskQ Δ Vega      │ Market trades ticker   │
+│ Limit bars +  │  ATM row highlighted; your-quote cells lit;   │ (all prints)           │
+│ breach steps  │  competitor-better cells dimmed + their price │                        │
+├───────────────┼───────────────────────────────────────────────┼────────────────────────┤
+│ Vol controls  │ Combo panel: spreads, theo, best bid/ask,     │ Futures: [Buy][Sell]   │
+│ ATM ▲▼ 21.16  │ red if bid ≥ theo, blue if ask ≤ theo         │ qty · [Flatten Δ]      │
+│ Skew ▲▼ −3.0  │ Spread ticket: legs, qty, price, [Trade]      │ Charts: F & ATM vol    │
+│ Curv ▲▼ 0.8   │ Saved spreads (last 7)                        │ over time; vol smile   │
+│ Edge · Size   │                                               │                        │
+└───────────────┴───────────────────────────────────────────────┴────────────────────────┘
+```
+- Keyboard shortcuts: `Q/A` for ATM up/down, `W/S` for skew, `E/D` for curv, `F` to flatten delta, `Space` to pause, `Esc` to pull all.
+- Clicking up to 3 theo cells pre-fills the spread ticket (1 = single, 2 = vertical, 3 = butterfly 1:−2:1).
+- Display toggle: decimals vs eighths.
+- Colors follow psuquants.com and the exchange's dark navy theme.
+- **Pages:**
+  - `/` (landing): a big **[Start game]** button that picks a random seed 1–100, plus a "or enter seed: [ 42 ] [Go]" box, a how-to-play summary, and a link to the leaderboard.
+  - `/play?seed=42`: the game. With no seed, it picks a random one and rewrites the URL so the seed is shareable.
+  - `/leaderboard?seed=42`: a seed picker (1–100) and the table.
+  - `/manual`: columns, Greeks, rules, scoring.
+
+---
+
+## 7. Repo layout
+
+```
+options-mm/
+├── CLAUDE.md
+├── README.md
+├── docs/
+│   ├── SPEC.md                 ← this file
+│   └── milestones/M0…M8.md     ← one Claude Code prompt per milestone
+├── scenarios/
+│   ├── index.json              ← ordered list of template ids
+│   ├── templates/*.json        ← scenario types with {min,max} ranges
+│   └── fixtures/board-test.json← one concrete scenario for M2 and tests
+├── web/                        ← static frontend (served at /)
+│   ├── index.html  play.html  leaderboard.html  manual.html
+│   ├── css/style.css
+│   └── js/
+│       ├── engine/  prng.js seed.js scenario.js pricing.js volcurve.js strikes.js state.js
+│       │            tape.js engine.js matching.js positions.js spreads.js scoring.js
+│       ├── ui/      board.js controls.js riskpanel.js combos.js ticket.js charts.js hud.js gameover.js
+│       ├── api.js
+│       └── main.js
+├── tests/js/                   ← node --test unit tests for engine
+├── tools/simulate.mjs          ← bot runner for tuning all 100 seeds (M8)
+├── server/
+│   ├── app.py  db.py  models.py  settings.py
+│   ├── requirements.txt
+│   └── tests/                  ← pytest
+└── render.yaml
+```
+
+---
+
+## 8. Testing strategy
+- **Engine (Node, `node --test`):** pricing against reference values, put-call parity (`C − P = DF·(F − K)`), finite-difference Greek checks, PRNG reproducibility, scenario generation (same seed → same scenario; all 100 seeds generate valid scenarios), tape determinism (same seed → identical hash; different seeds → different hashes), true-vol end-state within its configured range of the opening surface for all 100 seeds, matching-rule cases, breach-step counting, and Game Over scoring arithmetic.
+- **Server (pytest):** input validation, best-per-name ranking (case-insensitive, ties to the earlier post), engine-version filtering.
+- **Manual QA checklist per milestone** (in each milestone file).
+
+---
+
+## 9. Shapes
+
+### 9.1 Scenario template (excerpt)
+A field is either a fixed value or a `{min, max}` range that the seed draws from.
+```json
+{
+  "id": "VOLSPIKE",
+  "title": "Vol spike",
+  "description": "A sharp move mid-game sends implied vol up, then it fades back.",
+  "weight": 1,
+  "underlying": { "symbol": "PSQ", "F0": { "min": 300, "max": 450 }, "futuresTick": 0.25, "futuresHalfSpread": 0.25 },
+  "options": { "strikeStepPct": 0.027, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100 },
+  "time": { "numSteps": 300, "daysAtStart": { "min": 30, "max": 90 }, "daysPerStep": 0.01, "rate": 0.05 },
+  "openVol": { "atm": { "min": 16, "max": 28 }, "skew": { "min": -4, "max": -1.5 }, "curv": { "min": 0.4, "max": 1.2 } },
+  "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
+  "trueVolWaypoints": [
+    { "step": { "min": 130, "max": 170 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
+    { "step": { "min": 220, "max": 260 }, "dAtm": { "min": 0.5, "max": 2 }, "dSkew": { "min": -0.5, "max": 0 } }
+  ],
+  "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
+  "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
+  "realizedVol": [ { "fromStep": 0, "vol": { "min": 0.14, "max": 0.22 } }, { "fromStep": "waypoint0", "vol": { "min": 0.28, "max": 0.4 } } ],
+  "drift": 0,
+  "jumps": [ { "step": "waypoint0", "pct": { "min": -0.04, "max": -0.015 } } ],
+  "playerStart": { "edge": 0.25, "quoteSize": 20 },
+  "flow": { "...": "see 9.2" },
+  "competitor": { "baseEdge": 0.35, "size": 10, "aggressiveEpisodes": 1 },
+  "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40] },
+  "risk": { "deltaLimit": 50, "vegaLimit": 5000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
+}
+```
+Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface. A step written as `"waypoint0"` means "the resolved step of the first waypoint", so the jump and the realized-vol change land when the vol spike does. The end point is always `open + endNoise` (§3.3.1). Strikes are centered on the round number nearest `F0`.
+
+### 9.2 Concrete scenario (output of `generateScenario`)
+Same structure with every range replaced by a number, plus `seed`, `templateId`, `engineVersion`, a resolved strike list, and resolved waypoint steps. Flow block example:
+```json
+"flow": {
+  "ordersPerStep": [ { "fromStep": 0, "rate": 0.6 }, { "fromStep": 152, "rate": 1.2 } ],
+  "informedShare": 0.6, "informedAggression": 0.05, "noiseAggression": 0.40,
+  "sizeDist": { "min": 5, "max": 50 },
+  "spreadShare": 0.3,
+  "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle"],
+  "strikeWeighting": { "type": "gaussianDelta", "width": 0.25 }
+}
+```
+
+---
+
+## 10. Milestones (summary; full prompts in `docs/milestones/`)
+
+| # | Milestone | Done when |
+|---|-----------|-----------|
+| M0 | Scaffold & deploy skeleton | Python server serves `/web`, `/healthz`, tests run, Render deploy works |
+| M1 | Pricing core | Black-76, Greeks, vol curve, tick rounding, all tested in Node |
+| M2 | Static option board | Full board renders from a fixture scenario, vol buttons reprice live |
+| M3 | Seeds, scenarios, tape & clock | Seeds 1–100 → scenario → tape; random/custom seed start; clock plays it |
+| M4 | Trading engine | Matching, fills, competitor, ticker, positions, P&L, Greeks, hedging |
+| M5 | Combos & spread ticket | Combo panel, red/blue alerts, ticket, 3-click fill, saved spreads |
+| M6 | Game Over & scoring | Breach-step penalties, true-surface mark, Game Over screen |
+| M7 | Leaderboard | One table, two endpoints, post score with name, leaderboard page |
+| M8 | Scenario library, polish, launch | Templates tuned across all 100 seeds, manual, psuquants.com tab, go-live |
+
+---
+
+## 11. Glossary
+- **Theo:** model price from the player's vol curve. **True theo:** model price from the hidden true vol.
+- **Opening surface:** the implied vol surface the game starts at; the end-of-game true surface is this plus noise.
+- **Edge:** distance from theo to the quote; also the profit captured versus theo on a fill.
+- **Slope:** exposure to the skew parameter.
+- **T Pos:** net position per strike (calls + puts).
+- **Informed flow:** orders priced from the true vol, which pick off a wrong vol curve.
+- **Breach steps:** the number of steps a limit was exceeded; penalties are per breach step.
+
+---
+
+## 12. Open decisions (confirm before the listed milestone)
+
+| ID | Decision | Proposed default | Needed by |
+|----|----------|------------------|-----------|
+| D1 | Python framework | FastAPI (or whatever the exchange uses) | M0 |
+| D2 | Frontend tooling | Plain JS ES modules, no build | M0 |
+| D3 | Hosting layout | One Render web service for static + API | M0 |
+| D4 | Day count | 365 | M1 |
+| D5 | Leaderboard storage | Postgres via SQLAlchemy; SQLite locally | M7 |
+| D6 | Subdomain | `options.psuquants.com` | M8 |
+| D7 | Contract multiplier | 100 | M1 |
+
+### Settled (v0.2)
+- Seeds are 1–100, and a seed alone defines the scenario and everything in it.
+- A new game uses a random seed by default; custom seed entry is available.
+- Retries allowed; every run can be posted; the leaderboard shows each name's best score per seed.
+- No anti-cheat of any kind; only basic input sanity on the server.
+- The true vol surface drifts during the game and ends near the opening surface plus seeded noise; Game Over marks against that end surface.
+- Penalties are per step in breach (time only), for the delta and vega limits.
+- Pause allowed; no speed control.
