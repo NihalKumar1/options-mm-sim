@@ -52,7 +52,7 @@ function parseSize(text) {
   return text.trim() !== "" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-function isTyping(target) {
+export function isTyping(target) {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 }
 
@@ -114,10 +114,11 @@ export function createControls(root, { scenario, getState, dispatch, onPriceMode
   const pullBtn = el("button", { type: "button", className: "danger", title: "Pull every quote (Esc)" }, "Pull all");
   const requoteBtn = el("button", { type: "button", className: "primary", title: "Put your quotes back on" }, "Requote");
   const status = el("span", { className: "quote-status" });
+  const queuedBadge = el("span", { className: "queued-badge", title: "Inputs apply at the next step" });
   pullBtn.addEventListener("click", () => dispatch({ type: "pullAll" }));
   requoteBtn.addEventListener("click", () => dispatch({ type: "requote" }));
   const pullRow = el("div", { className: "button-row" });
-  pullRow.append(pullBtn, requoteBtn, status);
+  pullRow.append(pullBtn, requoteBtn, status, queuedBadge);
 
   let priceMode = "decimal";
   const modeBtn = el("button", { type: "button", title: "Show prices in decimals or eighths (display only)" });
@@ -149,7 +150,7 @@ export function createControls(root, { scenario, getState, dispatch, onPriceMode
     }
   });
 
-  function update(state) {
+  function update(state, { queued = 0 } = {}) {
     for (const row of volRows) {
       const value = state.volParams[row.field];
       row.value.textContent = row.field === "atm" ? formatFixed(value, 2) : formatSigned(value, 2);
@@ -158,6 +159,8 @@ export function createControls(root, { scenario, getState, dispatch, onPriceMode
     if (document.activeElement !== quoteInputs.size) quoteInputs.size.value = String(state.quoteSize);
     status.textContent = state.pulled ? "PULLED" : "Quoting";
     status.classList.toggle("pulled", state.pulled);
+    queuedBadge.textContent = queued > 0 ? `${queued} queued` : "";
+    queuedBadge.hidden = queued === 0;
   }
 
   return { update };

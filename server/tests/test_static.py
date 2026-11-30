@@ -40,7 +40,28 @@ def test_engine_module_is_served_as_javascript(client):
 def test_scenarios_index_is_served(client):
     response = client.get("/scenarios/index.json")
     assert response.status_code == 200
-    assert response.json() == []
+    assert response.json() == ["CALM", "VOLSPIKE"]
+
+
+@pytest.mark.parametrize("template_id", ["CALM", "VOLSPIKE"])
+def test_scenario_templates_are_served(client, template_id):
+    response = client.get(f"/scenarios/templates/{template_id}.json")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["id"] == template_id
+
+
+def test_landing_page_has_start_button_and_seed_form(client):
+    html = client.get("/").text
+    assert 'id="start-game"' in html
+    assert 'id="seed-form"' in html
+    assert '<script type="module" src="/js/landing.js"></script>' in html
+
+
+def test_play_with_a_seed_query_is_served(client):
+    response = client.get("/play?seed=42")
+    assert response.status_code == 200
+    assert 'id="hud"' in response.text
 
 
 def test_board_fixture_is_served(client):

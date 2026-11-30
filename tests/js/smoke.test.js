@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,5 +19,14 @@ test("Node has no DOM globals", () => {
 for (const name of engineModules) {
   test(`engine/${name} imports under Node`, async () => {
     await import(pathToFileURL(join(engineDir, name)).href);
+  });
+}
+
+const BANNED = ["Math.random", "Date.now", "new Date", "performance.now"];
+
+for (const name of engineModules) {
+  test(`engine/${name} uses no time- or environment-dependent randomness`, () => {
+    const source = readFileSync(join(engineDir, name), "utf8");
+    for (const banned of BANNED) assert.ok(!source.includes(banned), `${name} contains ${banned}`);
   });
 }

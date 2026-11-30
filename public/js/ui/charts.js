@@ -83,7 +83,7 @@ export function drawSmile(canvas, { strikes, volPts, F }) {
     ctx.setLineDash([]);
     ctx.fillStyle = marker;
     ctx.textAlign = "left";
-    ctx.fillText(`F ${F}`, x(F) + 4, PAD.top);
+    ctx.fillText(`F ${F.toFixed(2)}`, x(F) + 4, PAD.top);
   }
 
   ctx.strokeStyle = curve;
@@ -101,4 +101,85 @@ export function drawSmile(canvas, { strikes, volPts, F }) {
     ctx.arc(x(K), y(volPts[i]), 2, 0, Math.PI * 2);
     ctx.fill();
   });
+}
+
+const HISTORY_PAD = { left: 48, right: 44, top: 22, bottom: 22 };
+
+function paddedExtent(values, minPad) {
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  const pad = Math.max((hi - lo) * 0.1, minPad);
+  lo -= pad;
+  hi += pad;
+  return [lo, hi];
+}
+
+function drawSeries(ctx, values, x, y, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  values.forEach((v, i) => {
+    if (i === 0) ctx.moveTo(x(i), y(v));
+    else ctx.lineTo(x(i), y(v));
+  });
+  ctx.stroke();
+}
+
+function drawAxisLabels(ctx, lo, hi, y, xPos, align, color) {
+  const step = niceStep(hi - lo, 4);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    ctx.fillText(v.toFixed(step < 1 ? 1 : 0), xPos, y(v));
+  }
+  return step;
+}
+
+export function drawHistory(canvas, { F, atmPts, numSteps }) {
+  const { ctx, width, height } = sizeCanvas(canvas);
+  ctx.clearRect(0, 0, width, height);
+  if (F.length === 0 || width === 0 || height === 0) return;
+
+  const muted = cssVar("--steel", "#8a94a6");
+  const line = cssVar("--line", "rgba(195,202,214,0.16)");
+  const fColor = cssVar("--bid", "#4fb3e8");
+  const volColor = cssVar("--offer", "#f0a050");
+
+  const [fLo, fHi] = paddedExtent(F, 1);
+  const [vLo, vHi] = paddedExtent(atmPts, 0.5);
+  const plotW = width - HISTORY_PAD.left - HISTORY_PAD.right;
+  const plotH = height - HISTORY_PAD.top - HISTORY_PAD.bottom;
+  const x = (step) => HISTORY_PAD.left + (step / numSteps) * plotW;
+  const yF = (v) => HISTORY_PAD.top + (1 - (v - fLo) / (fHi - fLo)) * plotH;
+  const yV = (v) => HISTORY_PAD.top + (1 - (v - vLo) / (vHi - vLo)) * plotH;
+
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.lineWidth = 1;
+  const fStep = niceStep(fHi - fLo, 4);
+  ctx.strokeStyle = line;
+  for (let v = Math.ceil(fLo / fStep) * fStep; v <= fHi; v += fStep) {
+    ctx.beginPath();
+    ctx.moveTo(HISTORY_PAD.left, yF(v));
+    ctx.lineTo(width - HISTORY_PAD.right, yF(v));
+    ctx.stroke();
+  }
+  drawAxisLabels(ctx, fLo, fHi, yF, HISTORY_PAD.left - 6, "right", fColor);
+  drawAxisLabels(ctx, vLo, vHi, yV, width - HISTORY_PAD.right + 6, "left", volColor);
+
+  const sStep = niceStep(numSteps, 5);
+  ctx.fillStyle = muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (let s = 0; s <= numSteps; s += sStep) ctx.fillText(String(s), x(s), height - HISTORY_PAD.bottom + 6);
+
+  drawSeries(ctx, F, x, yF, fColor);
+  drawSeries(ctx, atmPts, x, yV, volColor);
+
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.fillStyle = fColor;
+  ctx.fillText("F", HISTORY_PAD.left, 4);
+  ctx.fillStyle = volColor;
+  ctx.fillText("Your ATM vol", HISTORY_PAD.left + 16, 4);
 }

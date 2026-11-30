@@ -10,5 +10,18 @@
   <header class="topbar">
     <h1 class="wordmark">PSU Quants Options MM</h1>
   </header>
+  <main class="landing">
+    <h2 class="landing-title">Options market-making simulator</h2>
+    <p class="muted landing-lede">Quote a full option board on one futures contract, read the order flow, hedge your risk, and get scored against the hidden true vol.</p>
+    <button id="start-game" type="button" class="primary start-button">Start game</button>
+    <form id="seed-form" class="seed-form" novalidate>
+      <label for="seed-input">or enter seed:</label>
+      <input id="seed-input" type="text" inputmode="numeric" placeholder="1–100" autocomplete="off" aria-describedby="seed-error">
+      <button type="submit">Go</button>
+    </form>
+    <p id="seed-error" class="form-error" role="alert"></p>
+    <p class="muted landing-note">Everyone on the same seed faces the same market. · <a href="/leaderboard">Leaderboard</a></p>
+  </main>
+  <script type="module" src="/js/landing.js"></script>
 </body>
 </html>
