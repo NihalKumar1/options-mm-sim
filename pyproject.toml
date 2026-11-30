@@ -1,0 +1,11 @@
+[project]
+name = "psuquants-options-mm"
+version = "0.0.0"
+requires-python = "~=3.14.0"
+dependencies = [
+    "fastapi==0.141.1",
+    "uvicorn[standard]==0.54.0",
+]
+
+[tool.vercel]
+entrypoint = "server.app:app"

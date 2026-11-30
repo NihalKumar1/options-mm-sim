@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from settings import SCENARIOS_DIR, WEB_DIR, load_settings
+from server.settings import PUBLIC_DIR, load_settings
 
 mimetypes.add_type("text/javascript", ".js")
 
@@ -28,7 +28,7 @@ class NoCacheStaticFiles(StaticFiles):
 
 def page_route(filename):
     def serve_page():
-        return FileResponse(WEB_DIR / filename, headers=NO_CACHE)
+        return FileResponse(PUBLIC_DIR / filename, headers=NO_CACHE)
 
     return serve_page
 
@@ -50,11 +50,10 @@ def create_app(settings=None):
     def healthz():
         return "ok"
 
-    for path, filename in PAGES.items():
-        app.add_api_route(path, page_route(filename), methods=["GET"], include_in_schema=False)
-
-    app.mount("/scenarios", NoCacheStaticFiles(directory=SCENARIOS_DIR), name="scenarios")
-    app.mount("/", NoCacheStaticFiles(directory=WEB_DIR), name="web")
+    if settings.serve_static:
+        for path, filename in PAGES.items():
+            app.add_api_route(path, page_route(filename), methods=["GET"], include_in_schema=False)
+        app.mount("/", NoCacheStaticFiles(directory=PUBLIC_DIR), name="public")
     return app
 
 

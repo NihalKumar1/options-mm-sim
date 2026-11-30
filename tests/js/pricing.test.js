@@ -9,7 +9,7 @@ import {
   roundToTick,
   toEighths,
   fromEighths,
-} from "../../web/js/engine/pricing.js";
+} from "../../public/js/engine/pricing.js";
 
 function close(actual, expected, tol, label = "") {
   assert.ok(Math.abs(actual - expected) <= tol, `${label} expected ${expected}, got ${actual} (tol ${tol})`);

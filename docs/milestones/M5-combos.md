@@ -9,7 +9,7 @@ Read `CLAUDE.md` and `docs/SPEC.md` §3.8 to §3.10 and §6. We're doing **Miles
 **Goal:** the combo panel and spread ticket from the Akuna sim. The player sees spreads with their theo and the best market around them, gets red/blue alerts when a market crosses their theo, and can trade spreads quickly.
 
 **Build:**
-1. `web/js/engine/spreads.js`: spread definitions and helpers.
+1. `public/js/engine/spreads.js`: spread definitions and helpers.
    - Constructors: `vertical(type, K1, K2)`, `butterfly(type, K1, K2, K3)`, `riskReversal(Kput, Kcall)`, `straddle(K)`, `strangle(Kput, Kcall)`, plus a generic `custom(legs)`.
    - `spreadTheo(spread, board)` and `spreadGreeks(spread, board)`.
    - `spreadLabel(spread)` (e.g. "C 370/380/390 fly").

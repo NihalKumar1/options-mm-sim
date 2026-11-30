@@ -3,8 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-WEB_DIR = ROOT_DIR / "web"
-SCENARIOS_DIR = ROOT_DIR / "scenarios"
+PUBLIC_DIR = ROOT_DIR / "public"
 
 DEFAULT_DATABASE_URL = "sqlite:///./options-mm.sqlite"
 
@@ -13,6 +12,7 @@ DEFAULT_DATABASE_URL = "sqlite:///./options-mm.sqlite"
 class Settings:
     database_url: str
     allowed_origins: tuple[str, ...]
+    serve_static: bool = True
 
 
 def parse_origins(value):
@@ -23,4 +23,5 @@ def load_settings(environ=os.environ):
     return Settings(
         database_url=environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL,
         allowed_origins=parse_origins(environ.get("ALLOWED_ORIGINS") or ""),
+        serve_static=not environ.get("VERCEL"),
     )
