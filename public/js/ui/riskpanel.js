@@ -1,15 +1,5 @@
 import { formatFixed, formatDollars } from "./format.js";
 
-export const ZERO_RISK = Object.freeze({
-  deltaContracts: 0,
-  gammaContractsPerPt: 0,
-  dollarGammaPerPct: 0,
-  vegaDollarsPerVolPt: 0,
-  slopeDollarsPerSkewPt: 0,
-  thetaDollarsPerDay: 0,
-  pnlDollars: 0,
-});
-
 const ROWS = [
   { key: "deltaContracts", label: "Δ", title: "Delta in futures-equivalent contracts", format: (x) => formatFixed(x, 1) },
   { key: "gammaContractsPerPt", label: "Γ", title: "Gamma: delta change per 1 point of F", format: (x) => formatFixed(x, 3) },

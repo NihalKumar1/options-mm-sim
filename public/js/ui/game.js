@@ -2,13 +2,16 @@ import { initState, step, isFinished, applyPlayerActions } from "../engine/engin
 import { createActionQueue } from "../engine/queue.js";
 import { quoteBoard } from "../engine/state.js";
 import { atmStrike } from "../engine/strikes.js";
-import { emptyPositions } from "../engine/positions.js";
-import { createBoard, updateBoard } from "./board.js";
+import { aggregateGreeks, marksFromBoard, pnl } from "../engine/positions.js";
+import { bookFromQuotes } from "../engine/matching.js";
+import { createBoard, updateBoard, flashFills } from "./board.js";
 import { createControls, isTyping } from "./controls.js";
 import { createOverridePopover } from "./overrides.js";
-import { createRiskPanel, ZERO_RISK } from "./riskpanel.js";
-import { createHud } from "./hud.js";
-import { createOrdersList } from "./orders.js";
+import { createRiskPanel } from "./riskpanel.js";
+import { createHud, formatClock } from "./hud.js";
+import { createTicker } from "./orders.js";
+import { createTradeList } from "./trades.js";
+import { createFuturesBox } from "./futures.js";
 import { drawSmile, drawHistory } from "./charts.js";
 
 export const MS_PER_STEP = 1000;
@@ -17,11 +20,16 @@ function emptyHistory() {
   return { F: [], atmPts: [] };
 }
 
+function eventsOfType(events, ...types) {
+  return events.filter((event) => types.includes(event.type));
+}
+
 export function createGame({ seed, scenario, tape, elements }) {
   const optionTick = scenario.options.optionTick;
+  const multiplier = scenario.options.multiplier;
   const numSteps = scenario.time.numSteps;
   const queue = createActionQueue();
-  const positions = emptyPositions();
+  const timeOf = (s) => formatClock(s * MS_PER_STEP);
 
   let state = initState(scenario, tape);
   let prevF = null;
@@ -49,9 +57,14 @@ export function createGame({ seed, scenario, tape, elements }) {
   }
 
   const popover = createOverridePopover({ getState: previewPlayer, dispatch, optionTick });
-  const board = createBoard(elements.board, state.strikes, { onStrikeMenu: popover.open });
+  const board = createBoard(elements.board, state.strikes, {
+    onStrikeMenu: popover.open,
+    onCompetitorClick: (payload) => dispatch({ type: "hitCompetitor", payload }),
+  });
   const riskPanel = createRiskPanel(elements.riskPanel);
-  const orders = createOrdersList(elements.orders);
+  const ticker = createTicker(elements.ticker, { timeOf });
+  const trades = createTradeList(elements.trades, { timeOf });
+  const futuresBox = createFuturesBox(elements.futures, { scenario, dispatch });
   const controls = createControls(elements.controls, {
     scenario,
     getState: previewPlayer,
@@ -67,10 +80,19 @@ export function createGame({ seed, scenario, tape, elements }) {
   function render() {
     const player = previewPlayer();
     const rows = quoteBoard(player, state.F, state.tYears, scenario.time.rate, state.strikes, optionTick);
-    updateBoard(board, rows, { atmStrike: atmStrike(state.strikes, state.F), priceMode, positions, playerState: player });
+    updateBoard(board, rows, {
+      atmStrike: atmStrike(state.strikes, state.F),
+      priceMode,
+      positions: state.positions,
+      playerState: player,
+      competitorBook: bookFromQuotes(state.competitorQuotes),
+    });
+    const greeks = aggregateGreeks(state.positions, rows, state.F, multiplier);
+    const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
+    riskPanel.update({ ...greeks, pnlDollars }, state.positions);
+    futuresBox.update({ F: state.F, futuresPosition: state.positions.futures, deltaContracts: greeks.deltaContracts });
     drawSmile(elements.smile, { strikes: state.strikes, volPts: rows.map((row) => row.call.volPts), F: state.F });
     drawHistory(elements.history, { ...history, numSteps });
-    riskPanel.update(ZERO_RISK, positions);
     controls.update(player, { queued: queue.size() });
     hud.update({ step: state.step, F: state.F, prevF, daysToExpiry: state.daysToExpiry, running: timer !== null, finished: isFinished(state) });
   }
@@ -84,11 +106,13 @@ export function createGame({ seed, scenario, tape, elements }) {
     const result = step(state, queue.drain());
     state = result.state;
     record();
-    for (const event of result.events) {
-      if (event.type === "ordersArrived") orders.push(event.orders);
-    }
+    const fills = eventsOfType(result.events, "fill");
+    trades.push(fills);
+    trades.notify(eventsOfType(result.events, "actionRejected"));
+    ticker.push(eventsOfType(result.events, "marketTrade", "noTrade"));
     if (isFinished(state)) stopTimer();
     render();
+    flashFills(board, fills);
   }
 
   function stopTimer() {
@@ -114,7 +138,8 @@ export function createGame({ seed, scenario, tape, elements }) {
     prevF = null;
     history = emptyHistory();
     record();
-    orders.clear();
+    ticker.clear();
+    trades.clear();
     render();
   }
 

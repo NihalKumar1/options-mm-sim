@@ -21,7 +21,15 @@ const ACTION_SCRIPT = {
   120: [{ type: "pullAll" }],
   121: [{ type: "requote" }, bump("curv", 0.05)],
   250: [{ type: "setQuoteSize", payload: { size: 7 } }],
+  30: [{ type: "tradeFutures", payload: { side: "buy", qty: 4 } }],
+  60: [hitFirstCompetitor(59), { type: "flattenDelta" }],
+  200: [{ type: "flattenDelta" }, { type: "tradeFutures", payload: { side: "sell", qty: 2 } }],
 };
+
+function hitFirstCompetitor(atStep) {
+  const quote = tape.competitorQuotes.get(atStep)[0];
+  return { type: "hitCompetitor", payload: { strike: quote.strike, type: quote.type, side: "buy", size: quote.askSize } };
+}
 
 function play(script) {
   let state = initState(scenario, tape);
@@ -94,14 +102,19 @@ test("applyPlayerActions previews exactly what the next step applies", () => {
   assert.deepEqual(step(start, actions).state.player, preview);
 });
 
-test("each step emits the tape's orders for that step as an ordersArrived event", () => {
+test("every tape order ends as market trades or a noTrade, never both", () => {
   let state = initState(scenario, tape);
   let seen = 0;
   while (!isFinished(state)) {
     const result = step(state);
     state = result.state;
-    assert.deepEqual(result.events, [{ type: "ordersArrived", step: state.step, orders: tape.orders.get(state.step) ?? [] }]);
-    seen += result.events[0].orders.length;
+    const orders = tape.orders.get(state.step) ?? [];
+    const traded = new Set(result.events.filter((e) => e.type === "marketTrade").map((e) => e.orderId));
+    const unfilled = new Set(result.events.filter((e) => e.type === "noTrade").map((e) => e.order.id));
+    for (const order of orders) assert.ok(traded.has(order.id) !== unfilled.has(order.id), `order ${order.id}`);
+    assert.equal(traded.size + unfilled.size, orders.length);
+    for (const event of result.events) assert.equal(event.step, state.step);
+    seen += orders.length;
   }
   assert.equal(seen, [...tape.orders.values()].flat().length);
 });

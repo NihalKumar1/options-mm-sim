@@ -164,16 +164,23 @@ For each customer order arriving at step `s`, in tape order:
 4. Otherwise, whoever has the better price gets filled, up to their size. **Ties: the player wins** (*proposed*; it gives cleaner feedback and is tunable). Any remainder goes to the other side if their price also crosses.
 5. The player's fills trade at the player's prices; per leg, the price is the leg's quote. Each fill goes into the trade list. Every fill (player or competitor) goes into the market-trades ticker.
 
+Details (settled in M4):
+- Orders arriving at step `s` match against the player's quotes repriced at `F[s]`, `T(s)` (with this step's actions applied) and against the competitor's step-`s` quotes from the tape.
+- **Size is used up within a step.** Each fill reduces the size of the quotes it hit (`qty·|ratio|` per leg) on both the player's and the competitor's side, so a later order in the same step sees only what's left. Both books go back to full size at the next step.
+- Any size left after both sides have filled what crosses goes unfilled. Only an order with no fill at all is logged as "no trade".
+- Price comparisons (crossing the limit, and ties) use a tolerance of `1e-9`, so sums of tick prices compare exactly.
+
 ### 3.10 Player-initiated trades
-- **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3).
+- **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3). A click sends the competitor's full displayed (remaining) size. The action fills against the quote the player saw (the current step's competitor quote, less anything already traded this step), and a hit with no size left is rejected with an `actionRejected` event rather than an error.
 - **Resting combo quotes:** the tape can also post `{id, spread: {legs, label}, bid, ask, size, ttlSteps}` resting quotes from "other participants", keyed by the step they're posted. Arrivals are Poisson with rate `restingCombos.perStep`. The structure is drawn like a customer spread, and the prices are the package's true theo ∓ a half-width drawn uniformly from `restingCombos.halfWidth: [lo, hi]`, rounded down/up to `optionTick`. Size comes from `flow.sizeDist`, and TTL from `ttlSteps: [lo, hi]`. They appear in the combo panel, and the player can trade them from the spread ticket.
-- **Futures hedge:** buy or sell N futures at `F[s] ± futuresHalfSpread` (default 1 tick). The UI has a "flatten delta" button that sends the rounded delta-neutral quantity.
+- **Futures hedge:** buy or sell N futures at `roundToTick(F[s], futuresTick, "nearest") ± futuresHalfSpread` (default 1 tick), so fills land on the futures tick grid. Futures are marked at raw `F[s]`. The UI has a "flatten delta" button (key `F`) that sends `flattenDelta`. The engine computes delta at that point in the action queue (current F, current positions, the player's vol after earlier actions in the queue) and trades `round(−delta)` futures, leaving |delta| ≤ 0.5. When that rounds to 0, it's rejected as already flat.
 
 ### 3.11 Positions, P&L, Greeks
 - Position per instrument (calls and puts per strike, futures), plus cash.
 - **Net per-strike position** (the "T Pos" column) = call position + put position at the same strike, because a call and a put at the same strike are equivalent once the future hedge is accounted for (put-call parity). Show the call/put split in a tooltip.
 - **Live P&L during the game** = cash + Σ position · mark · multiplier, where the mark for options is the *player's own theo* (that's how desks look at "theoretical edge"). The **true** P&L is revealed only at Game Over (§5.1).
-- **Position Greeks** (left panel): Delta (futures-equivalent contracts), Gamma, $Gamma (= Γ·F²/100·multiplier, the $ delta change per 1% move), Vega ($ per vol pt), Slope ($ per skew pt), Theta ($ per trading day), P&L.
+- **Position Greeks** (left panel): Delta (futures-equivalent contracts), Gamma, $Gamma (= Γ·F²/100·multiplier, the $ delta change per 1% move), Vega ($ per vol pt), Slope ($ per skew pt), Theta ($ per trading day), P&L. In code the keys carry their units: `deltaContracts`, `gammaContractsPerPt`, `dollarGammaPerPct`, `vegaDollarsPerVolPt`, `slopeDollarsPerSkewPt`, `thetaDollarsPerDay`. The panel uses the same preview quotes as the board (§4.3), so a queued vol change moves the Greeks and P&L at once; queued trades show once they fill.
+- **Edge captured** on a player fill = `side · qty · Σ ratio·(theo − price) · multiplier` in $, where theo is the player's theo at the fill (raw F for futures).
 
 ---
 
@@ -187,12 +194,27 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - `hash.js`: `stableHash(value)` (sorted keys; Maps as sorted entries). `market.js`: `regimeAt`, `daysToExpiryAt`, `tYearsAt`, `trueQuote`. `truevol.js`, `flow.js` and `competitor.js` build their parts of the tape. `queue.js`: `createActionQueue()` → `{push(action, step), pending(), drain(), clear(), size()}`.
 - `pricing.js`: `DAYS_PER_YEAR` (252), `tYearsFromDays(days)`, `normCdf`/`normPdf`, `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }` (price in points, delta per point of F, gamma per point², vega in points per vol point, theta in points per trading day), `roundToTick(x, tick, mode)` (`"down" | "up" | "nearest"`, nearest breaks half-ticks toward +∞), `toEighths(x)` (nearest eighth, reduced fractions: `"14 7/8"`, `"14 1/2"`, `"3/8"`, `"14"`) and `fromEighths(str)`.
 - `volcurve.js`: `volDecimalAt(curvePts, K, F, volFloorPts = 1.0)` → decimal vol, `bump(curvePts, field, deltaPts)` → new object, `slopePerSkewPt(type, F, K, tYears, r, curvePts)` → points per 1.0 skew point.
-- `state.js`: `initPlayerState(scenario)` → `{ volParams, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`volParams` in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {field, deltaPts}`, `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It throws on malformed actions.
-- `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. M4 adds fills, Greeks and P&L.
+- `state.js`: `initPlayerState(scenario)` → `{ volParams, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`volParams` in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {field, deltaPts}`, `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It also validates the trade actions `hitCompetitor {strike, type, side, size}` (side is the player's: `buy` lifts the ask, `sell` hits the bid), `tradeFutures {side, qty}` and `flattenDelta`, and returns the player state unchanged for them (`isTradeAction(type)`). It throws on malformed actions. Board rows also carry `slopePerSkewPt` per side.
+- `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike, zero positions removed, cash in $), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. `applyFill(positions, trade, multiplier)` with `trade = { playerSide, qty, legs: [{type: "call"|"put"|"future", strike, ratio, price}] }`. `aggregateGreeks(positions, quoteBoardRows, F, multiplier)` → the unit-named Greeks of §3.11 (delta includes futures). `marksFromBoard(rows, F)`, `pnl(positions, marks, multiplier)` → $, and `zeroGreeks()`.
+- `matching.js`: `matchOrder(order, playerBook, competitorBook)` → 0–2 fills `{ orderId, step, label, kind, customerSide, counterparty, qty, price, legs: [{strike, type, ratio, price}] }` (§3.9). Books are `Map("strike:type" → quote)` built by `bookFromBoard(rows)` / `bookFromQuotes(list)`. Also `packageQuote(book, legs, customerSide)`, `consumeFill(book, fill)` (depletes sizes) and `PRICE_EPS`.
+- `trading.js`: `applyTradeAction(state, action, step)` for `hitCompetitor`, `tradeFutures` and `flattenDelta`, `matchOrders(state, rows, orders, step)` for a step's customer orders, plus `futuresPrice`, `deltaAt` and `flattenQty`.
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
 - `tape.js`: `buildTape(scenario, seed)` → `{ F, trueVol, orders: Map<step, Order[]>, competitorQuotes: Map<step, Quote[]>, restingCombos: Map<step, Combo[]> }`. It precomputes *everything* that doesn't depend on the player, using `createRng("tape:" + seed)` with forks `futures`, `trueVol`, `flow`, `competitor` and `combos`. `F` and `trueVol` have `numSteps + 1` raw-float entries. It also exports `buildFuturesPath(scenario, rng)` and `tapeHash(tape)`. In the GBM, the move from step s to s+1 uses the realized-vol regime in force at s, and a jump at step j multiplies `F[j]` by `1 + pct`.
-- `engine.js`: `initState(scenario, tape)` → `{ scenario, tape, strikes, step, F, daysToExpiry, tYears, player }`. `step(state, actions)` → `{ state, events }` applies the actions, then advances the clock, then emits `{type: "ordersArrived", step, orders}`; it throws once the game is over. Also `isFinished(state)`, `applyPlayerActions(player, actions, optionTick)` and `stateHash(state)`.
+- `engine.js`: `initState(scenario, tape)` → `{ scenario, tape, strikes, step, F, daysToExpiry, tYears, player }`. State also holds `positions`, `competitorQuotes` (the current step's, after depletion), `greeks` and `pnlDollars`. `step(state, actions)` → `{ state, events }`:
+  1. Applies the actions in queue order against the market the player saw (F[s], the step-s competitor quotes).
+  2. Advances the clock to s+1 and reprices the player's quotes.
+  3. Switches to the step s+1 competitor quotes.
+  4. Matches the step s+1 orders in tape order.
+  5. Recomputes the Greeks and P&L at the player's own theo.
+
+  Events, all stamped with step s+1:
+  - `fill`: a player trade, with `source` = `customer` | `hitCompetitor` | `futures` | `flattenDelta`, `playerSide`, `qty`, `price`, `theo`, `edgeDollars`, `legs` and `label`.
+  - `marketTrade`: every option print, with `aggressor` = `customer` | `player`, `aggressorSide`, `counterparty`, `qty`, `price` and `label`.
+  - `noTrade`: an order nobody filled.
+  - `actionRejected`: an action that couldn't trade.
+
+  `step` throws once the game is over. `boardRows(state, player?)` gives the quote board at the state's F and T. Also `isFinished(state)`, `applyPlayerActions(player, actions, optionTick)` and `stateHash(state)` (which includes positions and competitor quotes).
 - `scoring.js`: breach-step counting and the final score.
 
 ### 4.2 Seeds and scenario generation
@@ -320,9 +342,9 @@ The repo root is the project root.
 │   ├── js/
 │   │   ├── engine/  prng.js seed.js scenario.js validate.js pricing.js volcurve.js strikes.js state.js
 │   │   │            hash.js market.js truevol.js flow.js competitor.js tape.js queue.js engine.js
-│   │   │            matching.js positions.js spreads.js scoring.js
+│   │   │            matching.js positions.js trading.js spreads.js scoring.js
 │   │   ├── ui/      board.js controls.js overrides.js riskpanel.js combos.js ticket.js charts.js hud.js
-│   │   │            orders.js game.js seedpick.js gameover.js
+│   │   │            orders.js (market-trades ticker) trades.js futures.js game.js seedpick.js gameover.js
 │   │   ├── api.js
 │   │   ├── landing.js
 │   │   └── main.js
@@ -462,6 +484,17 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ### Settled (hosting move, after M1)
 - D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
 - D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
+
+### Settled (M4)
+- **Step order:** actions fill against the market the player saw at step s. Then the clock moves to s+1, the player reprices, the competitor switches to its step s+1 quotes, and the step s+1 orders match against both (§3.9, §4.1).
+- **Depletion:** quote sizes (player and competitor) are used up within a step by fills and hits, and refresh every step (§3.9).
+- **Hit/lift:** a click trades the competitor's full remaining size. A hit with nothing left, or a flatten with nothing to trade, gives `actionRejected`, not an error (§3.10).
+- **Futures:** fill at the tick-rounded F ± half spread; marked at raw F; Flatten Δ trades `round(−delta)` (§3.10).
+- **Greek keys** carry units (§3.11). `pnl` takes `multiplier` as a third argument.
+- **Board:** the competitor's price replaces the player's (dimmed, italic, clickable) when it's strictly better, or when the player has no quote on that side. Fills flash the player's cell.
+- **Right column:** the trade list includes customer fills, hits and futures trades, with theo at fill and edge in $. The market-trades ticker (which replaces M3's "Incoming orders") shows every option print plus grey "no trade" orders; futures trades appear only in the trade list. The futures box defaults to 10 contracts.
+- **Position panel** uses the preview vol (§3.11).
+- `engineVersion` stays 1: the tape is unchanged, matching is new, and no scores exist before M7.
 
 ### Settled (M3)
 - **Templates and seeds:** `public/scenarios/index.json` is `["CALM", "VOLSPIKE"]`, both with weight 1 (M8 adds the rest and tunes the mix). `engineVersion` stays 1, because no seed produced a game before M3.

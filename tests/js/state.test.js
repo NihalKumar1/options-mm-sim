@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { black76, roundToTick, tYearsFromDays } from "../../public/js/engine/pricing.js";
-import { volDecimalAt } from "../../public/js/engine/volcurve.js";
+import { volDecimalAt, slopePerSkewPt } from "../../public/js/engine/volcurve.js";
 import { buildStrikes, atmStrike } from "../../public/js/engine/strikes.js";
-import { initPlayerState, quoteBoard, applyAction } from "../../public/js/engine/state.js";
+import { initPlayerState, quoteBoard, applyAction, isTradeAction } from "../../public/js/engine/state.js";
 import { emptyPositions, netByStrike } from "../../public/js/engine/positions.js";
 
 const fixture = JSON.parse(readFileSync(new URL("../../public/scenarios/fixtures/board-test.json", import.meta.url), "utf8"));
@@ -275,4 +275,30 @@ test("emptyPositions and netByStrike give T Pos = calls + puts", () => {
   positions.calls[370] = 5;
   positions.puts[370] = -8;
   assert.deepEqual(netByStrike(positions, 370), { net: -3, calls: 5, puts: -8 });
+});
+
+test("quoteBoard rows carry slopePerSkewPt matching volcurve.slopePerSkewPt", () => {
+  const state = initPlayerState(fixture);
+  const row = rowAt(board(state), 400);
+  for (const type of ["call", "put"]) {
+    assert.equal(row[type].slopePerSkewPt, slopePerSkewPt(type, F, 400, tYears, r, state.volParams));
+  }
+  assert.ok(row.call.slopePerSkewPt > 0, "an OTM call gets dearer as skew rises");
+});
+
+test("trade actions are validated by applyAction and leave the player state unchanged", () => {
+  const state = initPlayerState(fixture);
+  const valid = [
+    { type: "hitCompetitor", payload: { strike: 370, type: "put", side: "sell", size: 10 } },
+    { type: "tradeFutures", payload: { side: "buy", qty: 3 } },
+    { type: "flattenDelta" },
+  ];
+  for (const action of valid) {
+    assert.ok(isTradeAction(action.type));
+    assert.equal(applyAction(state, action, TICK), state);
+  }
+  assert.equal(isTradeAction("bumpVol"), false);
+  assert.throws(() => applyAction(state, { type: "hitCompetitor", payload: { strike: 370, type: "put", side: "lift", size: 10 } }, TICK), /side/);
+  assert.throws(() => applyAction(state, { type: "hitCompetitor", payload: { strike: "x", type: "put", side: "buy", size: 10 } }, TICK), /strike/);
+  assert.throws(() => applyAction(state, { type: "tradeFutures", payload: { side: "buy", qty: -1 } }, TICK), /qty/);
 });
