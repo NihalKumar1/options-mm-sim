@@ -1,7 +1,5 @@
 # CLAUDE.md: PSU Quants Options Market-Making Simulator
 
-Do not write any comments or docstrings. Code files should be code only. Do not make any assumptions. Ask me questions instead of making assumptions. You can read the pusquants.com webste repo at "C:\Users\Nihal K\Documents\website" and the exchange repo at "C:\Users\Nihal K\Documents\psuquants-exchange-1".
-
 ## What this is
 A browser game for PSU Quants members. A player market-makes options on one fictional futures contract: they set a vol curve, quote every strike, take fills from **scripted, seeded** order flow, hedge with futures, and get scored at Game Over on P&L marked against a hidden "true" vol surface, minus penalties for time spent over the delta and vega limits.
 
@@ -22,6 +20,7 @@ All game logic runs **in the browser**. `web/js/engine/` is a pure, deterministi
 - Styling: system fonts; logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar, `#1800ad` primary buttons, other psuquants.com colors as needed (variables in `web/css/style.css`).
 - Deploy: Render (`render.yaml`), one web service serving static files and the API.
 - *(If a decision in SPEC §12 changes, update this section.)*
+- Reference repos: the exchange ([PSU-Quants/psuquants-exchange](https://github.com/PSU-Quants/psuquants-exchange)) for server and static-file patterns, and psuquants.com ([PSU-Quants/website](https://github.com/PSU-Quants/website)) for colors and branding. If you have local clones, put their paths in your own `~/.claude/CLAUDE.md`, not here.
 
 ## Commands
 ```bash
@@ -44,6 +43,7 @@ cd server && pytest -q         # server
 7. **Don't add anti-cheat.** No score verification, action-log uploads, rate limits, or attempt limits. Server validation is basic input sanity only (SPEC §5.2).
 8. Keep files small and focused (UI modules under ~300 lines). Prefer clear names over cleverness.
 9. Don't add dependencies (npm or pip) without asking first.
+10. **No comments or docstrings** in code files: code only. Put units in names instead wherever a unit could be ambiguous (`tYears`, `volDecimal`, `curvePts`, `vegaPerVolPt`, `thetaPerDay`), and cover each unit with a test (rule 5).
 
 ## Workflow for Claude Code
 - Work **one milestone at a time** from `docs/milestones/`. Don't build features from later milestones.
