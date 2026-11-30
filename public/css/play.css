@@ -1,5 +1,3 @@
-.home-link { color: var(--navy); text-decoration: none; }
-
 .hud {
   display: flex;
   flex-wrap: wrap;
@@ -367,7 +365,10 @@ button.danger { background: #8a2b2b; }
 .gameover-post { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .gameover-post input { width: 200px; }
 .gameover-post :disabled { opacity: 0.5; cursor: default; filter: none; }
-.gameover-soon { font-size: 12px; color: var(--steel); }
+.post-status { font-size: 13px; color: var(--muted); }
+.post-status.ok { color: var(--bid); }
+.post-status.warn { color: var(--amber); }
+.post-status.error { color: var(--red); }
 .gameover-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .gameover-actions button:disabled { opacity: 0.5; cursor: default; filter: none; }
 

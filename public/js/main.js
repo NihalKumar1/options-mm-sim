@@ -3,6 +3,7 @@ import { generateScenario } from "./engine/scenario.js";
 import { buildTape } from "./engine/tape.js";
 import { randomSeed, playUrl } from "./ui/seedpick.js";
 import { createGame } from "./ui/game.js";
+import { writeStored, LAST_SEED_KEY } from "./ui/storage.js";
 
 const SCENARIOS_URL = "/scenarios/";
 
@@ -54,6 +55,7 @@ async function boot() {
     showSeedError(error);
     return;
   }
+  writeStored(LAST_SEED_KEY, seed);
   document.title = `Seed ${seed} · PSU Quants Options MM`;
   const templates = await loadTemplates();
   const scenario = generateScenario(seed, templates);

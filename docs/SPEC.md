@@ -291,15 +291,24 @@ GET  /api/leaderboard?seed=42&limit=50
 ```
 - **Best run per name:** every posted run is stored, and the leaderboard shows each name's single best score for that seed. Names are matched case-insensitively after trimming. On ties, the earlier post ranks higher.
 - **Retries are fine:** players can replay any seed and post as many times as they like.
-- **Only basic input sanity**, to keep the data clean (not anti-cheat): seed must be an integer 1–100, name 1–24 characters with HTML/control characters stripped, numbers must be finite. Reject anything else with a 400.
-- The leaderboard only shows rows whose `engine_version` matches the current version, so old scores don't mix with a re-tuned game.
-- No live updates: the leaderboard page loads once, and there's a manual Refresh button.
-- The client remembers the last name used (`localStorage`, in try/catch).
+- **Only basic input sanity**, to keep the data clean (not anti-cheat). Anything else gets a 400 with `{ ok: false, error }`:
+  - the body must be a JSON object;
+  - `seed` must be a JSON integer 1–100 (not a string, float or bool);
+  - for `name`, control characters (Unicode `Cc`) and `< > & " '` are stripped, then the name is trimmed and must be 1–24 characters;
+  - `score`, `pnlTrue` and `penalty` must be finite numbers (`NaN`, `±Infinity` and overflowing values are rejected);
+  - `engineVersion` must equal the server's current version, otherwise "This game is out of date. Reload to play the current version.".
+- The leaderboard only shows rows whose `engine_version` matches the current version, so old scores don't mix with a re-tuned game. The server's version is `ENGINE_VERSION` in `server/settings.py`, and a pytest test keeps it equal to `ENGINE_VERSION` in `public/js/engine/scenario.js`.
+- `GET /api/leaderboard`: `seed` uses the same rule (400 otherwise); `limit` is an integer 1–100, default 50. `createdAt` is ISO-8601 UTC with milliseconds (`2026-11-30T23:17:09.790Z`).
+- POST's `rank` is the name's position on that seed's best-per-name board after the post. A worse repost returns the name's existing rank.
+- No live updates: the leaderboard page makes one request per load, per seed change and per [Refresh]. The seed is `?seed=` if valid, else the last seed played (`optmm.lastSeed`), else none: the page shows "Pick a seed" and makes no request. Rows matching the remembered name are highlighted.
+- The client remembers the last name used (`optmm.lastName` in `localStorage`, in try/catch). On the Game Over screen each run can be posted once: Post is disabled after a successful post and comes back for the next game.
+- When the server can't be reached (network error or HTTP 502/503/504), the client shows "Couldn't reach the server, retrying…" and retries after 1, 2, 4, 8, 15, 15 and 15 s (about 60 s), then gives up with an error.
+- The `scores` table is created with `create_all` on the first API request in each process, so `/healthz` and static pages never touch the database.
 - **D5: Storage (settled).** Neon free Postgres via SQLAlchemy in production, SQLite locally (the default `DATABASE_URL`).
   - Production reads `DATABASE_URL` from the Vercel project's environment variables. It must be Neon's **pooled** connection string, whose host has `-pooler` in it: `postgresql://user:pass@ep-xxx-pooler.<region>.aws.neon.tech/db?sslmode=require&channel_binding=require`.
   - Neon's pooler is PgBouncer in transaction mode, so the app uses no session state (`SET`, `LISTEN/NOTIFY`, SQL-level `PREPARE`, temp tables, session advisory locks).
-  - The SQLAlchemy engine uses `poolclass=NullPool` for Postgres. A Vercel Function instance can be frozen between requests, so the app opens a connection per request and leaves pooling to Neon's pooler instead of holding connections that may have gone stale.
-  - Driver: psycopg 3 (`psycopg[binary]`), added in M7. With SQLAlchemy 2.1 a `postgresql://` URL selects psycopg 3; with 2.0 the app must use `postgresql+psycopg://`.
+  - The SQLAlchemy engine uses `poolclass=NullPool` for Postgres. A Vercel Function instance can be frozen between requests, so the app opens a connection per request and leaves pooling to Neon's pooler instead of holding connections that may have gone stale. It also passes `prepare_threshold=None`, which turns off psycopg's automatic server-side prepared statements behind the transaction-mode pooler.
+  - Driver: psycopg 3 (`psycopg[binary]==3.3.9`) with `sqlalchemy==2.1.9`, both added in M7. With SQLAlchemy 2.1 a `postgresql://` URL selects psycopg 3. The app also rewrites `postgres://` to `postgresql://`.
   - The free tier suspends the database after 5 minutes idle and resumes it in a few hundred milliseconds on the next connection. Free projects don't expire.
   - Not Render Postgres: Render's free Postgres databases expire after 30 days.
 
@@ -360,17 +369,19 @@ The repo root is the project root.
 │   │   │            matching.js positions.js trading.js spreads.js scoring.js
 │   │   ├── ui/      board.js controls.js overrides.js riskpanel.js combos.js ticket.js saved.js charts.js hud.js
 │   │   │            orders.js (market-trades ticker) trades.js futures.js game.js seedpick.js gameover.js
-│   │   ├── api.js
+│   │   │            postscore.js storage.js format.js
+│   │   ├── api.js          ← postScore, getLeaderboard (retry with backoff)
 │   │   ├── landing.js
+│   │   ├── leaderboard.js
 │   │   └── main.js
 │   └── scenarios/
 │       ├── index.json              ← ordered list of template ids
 │       ├── templates/*.json        ← scenario types with {min,max} ranges
 │       └── fixtures/board-test.json← one concrete scenario for M2 and tests
-├── tests/js/                   ← node --test unit tests for engine
+├── tests/js/                   ← node --test unit tests for engine (plus api.js retry logic)
 ├── tools/simulate.mjs          ← bot runner for tuning all 100 seeds (M8)
 ├── server/                     ← Python package; the Vercel Function
-│   ├── __init__.py  app.py  settings.py  db.py  models.py   ← db.py, models.py added in M7
+│   ├── __init__.py  app.py  settings.py  db.py  models.py  scores.py   ← db.py, models.py, scores.py added in M7
 │   ├── requirements.txt        ← full local list (runtime + test)
 │   └── tests/                  ← pytest
 ├── pyproject.toml              ← Vercel entrypoint, Python 3.14, runtime dependencies
@@ -381,7 +392,7 @@ The repo root is the project root.
 
 ## 8. Testing strategy
 - **Engine (Node, `node --test`):** pricing against reference values, put-call parity (`C − P = DF·(F − K)`), finite-difference Greek checks, PRNG reproducibility, scenario generation (same seed → same scenario; all 100 seeds generate valid scenarios), tape determinism (same seed → identical hash; different seeds → different hashes), true-vol end-state within its configured range of the opening surface for all 100 seeds, matching-rule cases, breach-step counting, and Game Over scoring arithmetic.
-- **Server (pytest):** input validation, best-per-name ranking (case-insensitive, ties to the earlier post), engine-version filtering.
+- **Server (pytest):** input validation, best-per-name ranking (case-insensitive, ties to the earlier post), engine-version filtering, rank returned from POST, database URL handling, and the server/JS engine-version sync.
 - **Manual QA checklist per milestone** (in each milestone file).
 
 ---
@@ -499,6 +510,12 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ### Settled (hosting move, after M1)
 - D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
 - D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
+
+### Settled (M7)
+- **Storage:** `sqlalchemy==2.1.9` + `psycopg[binary]==3.3.9`. Postgres uses `NullPool` and `prepare_threshold=None`, and `postgres://` is rewritten to `postgresql://`. Tables are created lazily on the first API request (§5.2).
+- **Validation** as in §5.2: strict JSON integer seed; name stripped of `Cc` and `< > & " '`, then trimmed to 1–24 characters; finite numbers; an `engineVersion` that differs from the server's is rejected with "out of date". `limit` is 1–100.
+- **Engine version:** `ENGINE_VERSION` in `server/settings.py`, kept equal to the JS constant by a test. It stays 1: M7 changes nothing a seed produces.
+- **Client:** each run posts once; the last name and last seed are remembered; the leaderboard has no default seed without `?seed=` or a remembered seed; retries cover network errors and 502/503/504 for about 60 s (§5.2).
 
 ### Settled (M6)
 - **Scoring** as in §5.1: breaches checked once per step after actions and fills (step 0 isn't checked), strictly over the limit, time in breach only. `pnlTrue` marks options at `trueVol[N]`, futures at `F[N]`. `score = pnlTrue − penalty`.
