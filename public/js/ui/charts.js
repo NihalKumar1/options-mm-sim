@@ -5,6 +5,10 @@ function cssVar(name, fallback) {
   return value || fallback;
 }
 
+function withResolvedColors(items) {
+  return items.map((item) => ({ ...item, color: item.color.startsWith("--") ? cssVar(item.color, "#4563f2") : item.color }));
+}
+
 function sizeCanvas(canvas) {
   const dpr = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
@@ -26,20 +30,49 @@ function niceStep(range, targetTicks) {
   return nice * magnitude;
 }
 
-export function drawSmile(canvas, { strikes, volPts, F }) {
-  const { ctx, width, height } = sizeCanvas(canvas);
-  ctx.clearRect(0, 0, width, height);
-  if (strikes.length < 2 || width === 0 || height === 0) return;
+function drawLegend(ctx, entries, xStart, yPos) {
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  let xPos = xStart;
+  for (const { label, color } of entries) {
+    if (!label) continue;
+    ctx.fillStyle = color;
+    ctx.fillText(label, xPos, yPos);
+    xPos += ctx.measureText(label).width + 14;
+  }
+}
 
+function drawGridY(ctx, lo, hi, y, width, left, right, formatY) {
   const muted = cssVar("--steel", "#8a94a6");
   const line = cssVar("--line", "rgba(195,202,214,0.16)");
-  const curve = cssVar("--link", "#4563f2");
+  const step = niceStep(hi - lo, 4);
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    ctx.strokeStyle = line;
+    ctx.beginPath();
+    ctx.moveTo(left, y(v));
+    ctx.lineTo(width - right, y(v));
+    ctx.stroke();
+    ctx.fillStyle = muted;
+    ctx.fillText(formatY ? formatY(v) : v.toFixed(step < 1 ? 1 : 0), left - 6, y(v));
+  }
+}
+
+export function drawSmile(canvas, { strikes, curves: rawCurves, F }) {
+  const { ctx, width, height } = sizeCanvas(canvas);
+  const curves = withResolvedColors(rawCurves);
+  ctx.clearRect(0, 0, width, height);
+  if (strikes.length < 2 || curves.length === 0 || width === 0 || height === 0) return;
+
+  const muted = cssVar("--steel", "#8a94a6");
   const marker = cssVar("--offer", "#f0a050");
 
   const kMin = strikes[0];
   const kMax = strikes[strikes.length - 1];
-  let vMin = Math.min(...volPts);
-  let vMax = Math.max(...volPts);
+  const allVols = curves.flatMap((c) => c.volPts);
+  let vMin = Math.min(...allVols);
+  let vMax = Math.max(...allVols);
   const vPad = Math.max((vMax - vMin) * 0.1, 0.5);
   vMin -= vPad;
   vMax += vPad;
@@ -51,19 +84,7 @@ export function drawSmile(canvas, { strikes, volPts, F }) {
 
   ctx.font = "11px system-ui, sans-serif";
   ctx.lineWidth = 1;
-
-  const vStep = niceStep(vMax - vMin, 4);
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (let v = Math.ceil(vMin / vStep) * vStep; v <= vMax; v += vStep) {
-    ctx.strokeStyle = line;
-    ctx.beginPath();
-    ctx.moveTo(PAD.left, y(v));
-    ctx.lineTo(width - PAD.right, y(v));
-    ctx.stroke();
-    ctx.fillStyle = muted;
-    ctx.fillText(v.toFixed(vStep < 1 ? 1 : 0), PAD.left - 6, y(v));
-  }
+  drawGridY(ctx, vMin, vMax, y, width, PAD.left, PAD.right);
 
   const kStep = niceStep(kMax - kMin, 5);
   ctx.textAlign = "center";
@@ -86,21 +107,23 @@ export function drawSmile(canvas, { strikes, volPts, F }) {
     ctx.fillText(`F ${F.toFixed(2)}`, x(F) + 4, PAD.top);
   }
 
-  ctx.strokeStyle = curve;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  strikes.forEach((K, i) => {
-    if (i === 0) ctx.moveTo(x(K), y(volPts[i]));
-    else ctx.lineTo(x(K), y(volPts[i]));
-  });
-  ctx.stroke();
-
-  ctx.fillStyle = curve;
-  strikes.forEach((K, i) => {
+  for (const curve of curves) {
+    ctx.strokeStyle = curve.color;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(x(K), y(volPts[i]), 2, 0, Math.PI * 2);
-    ctx.fill();
-  });
+    strikes.forEach((K, i) => {
+      if (i === 0) ctx.moveTo(x(K), y(curve.volPts[i]));
+      else ctx.lineTo(x(K), y(curve.volPts[i]));
+    });
+    ctx.stroke();
+    ctx.fillStyle = curve.color;
+    strikes.forEach((K, i) => {
+      ctx.beginPath();
+      ctx.arc(x(K), y(curve.volPts[i]), 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  drawLegend(ctx, curves, PAD.left + 4, 0);
 }
 
 const HISTORY_PAD = { left: 48, right: 44, top: 22, bottom: 22 };
@@ -182,4 +205,34 @@ export function drawHistory(canvas, { F, atmPts, numSteps }) {
   ctx.fillText("F", HISTORY_PAD.left, 4);
   ctx.fillStyle = volColor;
   ctx.fillText("Your ATM vol", HISTORY_PAD.left + 16, 4);
+}
+
+const LINES_PAD = { left: 64, right: 12, top: 18, bottom: 22 };
+
+export function drawLines(canvas, { series: rawSeries, numSteps, minPad = 0.5, formatY }) {
+  const { ctx, width, height } = sizeCanvas(canvas);
+  const series = withResolvedColors(rawSeries);
+  ctx.clearRect(0, 0, width, height);
+  const values = series.flatMap((s) => s.values);
+  if (values.length === 0 || width === 0 || height === 0) return;
+
+  const muted = cssVar("--steel", "#8a94a6");
+  const [lo, hi] = paddedExtent(values, minPad);
+  const plotW = width - LINES_PAD.left - LINES_PAD.right;
+  const plotH = height - LINES_PAD.top - LINES_PAD.bottom;
+  const x = (s) => LINES_PAD.left + (s / numSteps) * plotW;
+  const y = (v) => LINES_PAD.top + (1 - (v - lo) / (hi - lo)) * plotH;
+
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.lineWidth = 1;
+  drawGridY(ctx, lo, hi, y, width, LINES_PAD.left, LINES_PAD.right, formatY);
+
+  const sStep = niceStep(numSteps, 5);
+  ctx.fillStyle = muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (let s = 0; s <= numSteps; s += sStep) ctx.fillText(String(s), x(s), height - LINES_PAD.bottom + 6);
+
+  for (const s of series) drawSeries(ctx, s.values, x, y, s.color);
+  drawLegend(ctx, series, LINES_PAD.left + 4, 2);
 }

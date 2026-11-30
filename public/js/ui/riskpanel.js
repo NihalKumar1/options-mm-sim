@@ -1,4 +1,11 @@
 import { formatFixed, formatDollars } from "./format.js";
+import { penaltyDollars } from "../engine/scoring.js";
+
+const AMBER_FRACTION = 0.8;
+const LIMITS = [
+  { greek: "deltaContracts", limit: "deltaLimit", steps: "deltaBreachSteps", penalty: "penaltyDelta", label: "|Δ|", format: (x) => formatFixed(x, 1) },
+  { greek: "vegaDollarsPerVolPt", limit: "vegaLimit", steps: "vegaBreachSteps", penalty: "penaltyVega", label: "|Vega|", format: formatDollars },
+];
 
 const ROWS = [
   { key: "deltaContracts", label: "Δ", title: "Delta in futures-equivalent contracts", format: (x) => formatFixed(x, 1) },
@@ -32,9 +39,12 @@ export function createRiskPanel(root) {
   const futuresDd = document.createElement("dd");
   futuresDd.className = "mono";
   list.append(futuresDt, futuresDd);
-  root.append(title, list);
+  const limitsWrap = document.createElement("div");
+  limitsWrap.className = "limits";
+  const bars = LIMITS.map((spec) => createLimitBar(limitsWrap, spec));
+  root.append(title, list, limitsWrap);
 
-  function update(risk, positions) {
+  function update(risk, positions, { breaches, limits }) {
     for (const row of ROWS) {
       const text = row.format(risk[row.key]);
       const cell = values[row.key];
@@ -42,6 +52,44 @@ export function createRiskPanel(root) {
       cell.classList.toggle("neg", risk[row.key] < 0);
     }
     futuresDd.textContent = String(positions.futures);
+    const penalties = penaltyDollars(breaches, limits);
+    for (const bar of bars) bar.update(risk, breaches, limits, penalties);
+  }
+
+  return { update };
+}
+
+function div(className, text) {
+  const node = document.createElement("div");
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function createLimitBar(parent, spec) {
+  const head = div("limit-head");
+  const name = document.createElement("span");
+  name.textContent = spec.label;
+  const value = document.createElement("span");
+  value.className = "mono";
+  head.append(name, value);
+  const track = div("limit-track");
+  const fill = div("limit-fill");
+  track.append(fill);
+  const note = div("limit-note mono");
+  const wrap = div("limit");
+  wrap.append(head, track, note);
+  parent.append(wrap);
+
+  function update(risk, breaches, limits, penalties) {
+    const magnitude = Math.abs(risk[spec.greek]);
+    const limit = limits[spec.limit];
+    const fraction = magnitude / limit;
+    value.textContent = `${spec.format(magnitude)} / ${spec.format(limit)}`;
+    fill.style.width = `${Math.min(fraction, 1) * 100}%`;
+    wrap.classList.toggle("breached", magnitude > limit);
+    wrap.classList.toggle("warn", magnitude <= limit && fraction >= AMBER_FRACTION);
+    note.textContent = `breached: ${breaches[spec.steps]} steps · ${formatDollars(-penalties[spec.penalty])}`;
   }
 
   return { update };

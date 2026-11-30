@@ -5,6 +5,7 @@ import { daysToExpiryAt } from "./market.js";
 import { stableHash } from "./hash.js";
 import { emptyPositions, zeroGreeks, aggregateGreeks, marksFromBoard, pnl } from "./positions.js";
 import { applyTradeAction, matchOrders } from "./trading.js";
+import { emptyBreaches, updateBreaches, emptyTally, tallyFills } from "./scoring.js";
 
 function clockAt(scenario, tape, step) {
   const daysToExpiry = daysToExpiryAt(scenario, step);
@@ -31,6 +32,9 @@ export function initState(scenario, tape) {
     comboUsed: {},
     greeks: zeroGreeks(),
     pnlDollars: 0,
+    breaches: emptyBreaches(),
+    tally: emptyTally(),
+    gameOver: false,
   };
 }
 
@@ -79,14 +83,19 @@ export function step(state, actions = []) {
   const orders = advanced.tape.orders.get(advanced.step) ?? [];
   const matched = matchOrders(advanced, rows, orders, eventStep);
   const multiplier = advanced.scenario.options.multiplier;
+  const greeks = aggregateGreeks(matched.positions, rows, advanced.F, multiplier);
+  const events = [...acted.events, ...matched.events];
   const next = {
     ...advanced,
     positions: matched.positions,
     competitorQuotes: matched.competitorQuotes,
-    greeks: aggregateGreeks(matched.positions, rows, advanced.F, multiplier),
+    greeks,
     pnlDollars: pnl(matched.positions, marksFromBoard(rows, advanced.F), multiplier),
+    breaches: updateBreaches(advanced.breaches, greeks, advanced.scenario.risk),
+    tally: tallyFills(advanced.tally, events),
+    gameOver: isFinished(advanced),
   };
-  return { state: next, events: [...acted.events, ...matched.events] };
+  return { state: next, events };
 }
 
 export function stateHash(state) {
@@ -98,5 +107,7 @@ export function stateHash(state) {
     positions: state.positions,
     competitorQuotes: state.competitorQuotes,
     comboUsed: state.comboUsed,
+    breaches: state.breaches,
+    tally: state.tally,
   });
 }
