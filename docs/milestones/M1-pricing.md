@@ -11,7 +11,7 @@ Read `CLAUDE.md` and `docs/SPEC.md` §3.1, §3.2, §3.4, §3.5, §4.1. We're doi
 **Build:**
 1. `pricing.js`
    - `normCdf(x)` and `normPdf(x)`. Use a high-precision erf (W. J. Cody's rational approximation, or similar, with abs error < 1e-12 if practical; at least 1e-7). No dependencies.
-   - `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }`, where theta is per calendar day, computed numerically as `price(T − 1/365) − price(T)`. Handle T ≤ 0 or vol ≤ 0 by returning intrinsic value with sane Greeks (SPEC §3.4).
+   - `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }`, where theta is per trading day (D4 = 252), computed numerically as `price(T − 1/252) − price(T)`. Handle T ≤ 0 or vol ≤ 0 by returning intrinsic value with sane Greeks (SPEC §3.4).
    - `roundToTick(x, tick, mode)` with modes `"down" | "up" | "nearest"`. Make it robust to float error (e.g. 14.85 / 0.05 must not round to 296.999…).
    - `toEighths(x)` → a display string such as `"14 7/8"`, and `fromEighths(str)`.
 2. `volcurve.js`
@@ -28,8 +28,8 @@ Read `CLAUDE.md` and `docs/SPEC.md` §3.1, §3.2, §3.4, §3.5, §4.1. We're doi
 - `volDecimalAt`: at K = F it equals atm / 100; the sign of the skew effect; the floor applies.
 - Unit checks, one per unit-bearing name:
   - `vegaPerVolPt` ≈ `price(vol + 0.01) − price(vol)`, not per 1.00;
-  - `thetaPerDay` = `price(tYears − 1/365) − price(tYears)`;
-  - `tYears` = days / 365 (a 365-day input gives the same price as `tYears = 1`);
+  - `thetaPerDay` = `price(tYears − 1/252) − price(tYears)`;
+  - `tYears` = days / 252 via `tYearsFromDays(days)` (a 252-day input gives the same price as `tYears = 1`);
   - `volDecimalAt` returns decimals (0.21), not points;
   - `slopePerSkewPt` ≈ the price change for a +1.0 skew-point bump.
 

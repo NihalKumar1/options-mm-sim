@@ -53,18 +53,18 @@ Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Ak
 ### 3.1 Instruments
 - **Underlying:** one futures contract, e.g. "PSQ" (fictional). Initial price `F0` comes from the generated scenario (e.g. 370).
 - **Options:** European calls and puts on the future, with one expiry. Strikes run from `strikeMin` to `strikeMax` in steps of `strikeStep` (e.g. 260 to 560 by 10, which is 31 strikes).
-- **Multiplier:** `multiplier` dollars per point (*proposed default 100*, D7). It's used for P&L and dollar Greeks.
+- **Multiplier:** `multiplier` dollars per point (default 100, D7 settled in M1). It's used for P&L and dollar Greeks.
 - **Tick sizes:** option prices tick at `optionTick` (default 0.05). The display can toggle between decimals and eighths, but internally everything is decimal. Futures tick at `futuresTick` (default 0.25).
 
 ### 3.2 Time
 - One game = `numSteps` discrete **steps** (default 300).
 - Real-time pacing: `msPerStep` = 1000 ms, so a game takes about 5 minutes. There's no speed control, so everyone's game takes the same time. **Pause is allowed** (as in the Akuna sim).
-- Time to expiry at step `s`: `daysToExpiry(s) = daysAtStart − s · daysPerStep`, and `T = daysToExpiry / 365`. (**DECISION D4:** 365 calendar days vs 252 trading days. *Proposed: 365.* It doesn't change gameplay, only the size of theta.)
+- Time to expiry at step `s`: `daysToExpiry(s) = daysAtStart − s · daysPerStep`, and `T = daysToExpiry / 252` (`tYearsFromDays`). All day counts (`daysAtStart`, `daysPerStep`, DTE) are **trading days** (D4 settled in M1: 252).
 - Interest rate `r` is constant per scenario (default 0.05). With futures options it only enters through discounting.
 
 ### 3.3 Hidden "true" market (from the tape)
 For every step `s = 0 … numSteps` the tape holds:
-- `F[s]`: futures price. It follows GBM, `F[s+1] = F[s] · exp(μΔt − ½σ_r²Δt + σ_r√Δt · Z)`, where `σ_r` is the realized vol (it can change by regime), `μ` is an optional drift (used by trend scenarios), `Δt = daysPerStep/365`, and `Z ~ N(0,1)` comes from the seeded PRNG. Optional scripted jumps: `{step, pct}`.
+- `F[s]`: futures price. It follows GBM, `F[s+1] = F[s] · exp(μΔt − ½σ_r²Δt + σ_r√Δt · Z)`, where `σ_r` is the realized vol (it can change by regime), `μ` is an optional drift (used by trend scenarios), `Δt = daysPerStep/252`, and `Z ~ N(0,1)` comes from the seeded PRNG. Optional scripted jumps: `{step, pct}`.
 - `trueVol[s]`: the true vol-surface parameters `{atm, skew, curv}`. **They drift during the game** along a seeded path (§3.3.1). The player never sees these numbers and has to *infer* them from the order flow.
 
 The true theo of any option at step `s` is Black-76 using `F[s]`, `T(s)`, and `trueVol[s]` evaluated at that strike.
@@ -86,11 +86,11 @@ Put  = DF · (K·N(−d2) − F·N(−d1))
 Δ_call = DF·N(d1)        Δ_put = −DF·N(−d1)
 Γ      = DF·n(d1) / (F·σ·√T)
 Vega   = DF·F·n(d1)·√T / 100          (per 1 vol point)
-Theta  = theo(T − 1/365) − theo(T)    (per calendar day, computed numerically)
+Theta  = theo(T − 1/252) − theo(T)    (per trading day, computed numerically)
 ```
 `N` is the standard normal CDF and `n` is the PDF. Implement `N` with a high-precision erf approximation (e.g. W. J. Cody's, or Abramowitz-Stegun 7.1.26 at minimum). Test it against known values.
 
-Edge cases: when T ≤ 0 or σ ≤ 0, return intrinsic value, delta 0/±DF, and gamma = vega = 0.
+Edge cases: when T ≤ 0 or σ ≤ 0, return the discounted intrinsic value `DF·max(F−K, 0)` (call) or `DF·max(K−F, 0)` (put) with `DF = e^(−r·max(T, 0))`, so DF = 1 at or past expiry. Delta is +DF for an ITM call, −DF for an ITM put, and 0 when OTM or exactly at the money (K = F). Gamma = vega = 0. Theta uses the same formula as above (so it is 0 once T ≤ 0).
 
 ### 3.5 Vol curve (player's and true)
 Parameterized by `{atm, skew, curv}` in vol points (e.g. atm = 21.0 means 21%):
@@ -150,7 +150,7 @@ For each customer order arriving at step `s`, in tape order:
 - Position per instrument (calls and puts per strike, futures), plus cash.
 - **Net per-strike position** (the "T Pos" column) = call position + put position at the same strike, because a call and a put at the same strike are equivalent once the future hedge is accounted for (put-call parity). Show the call/put split in a tooltip.
 - **Live P&L during the game** = cash + Σ position · mark · multiplier, where the mark for options is the *player's own theo* (that's how desks look at "theoretical edge"). The **true** P&L is revealed only at Game Over (§5.1).
-- **Position Greeks** (left panel): Delta (futures-equivalent contracts), Gamma, $Gamma (= Γ·F²/100·multiplier, the $ delta change per 1% move), Vega ($ per vol pt), Slope ($ per skew pt), Theta ($ per day), P&L.
+- **Position Greeks** (left panel): Delta (futures-equivalent contracts), Gamma, $Gamma (= Γ·F²/100·multiplier, the $ delta change per 1% move), Vega ($ per vol pt), Slope ($ per skew pt), Theta ($ per trading day), P&L.
 
 ---
 
@@ -161,8 +161,10 @@ All engine code lives in `web/js/engine/` and is **pure and DOM-free**. It must 
 - `prng.js`: seeded PRNG (*proposed sfc32*, seeded via a string hash such as cyrb128), plus `uniform()`, `normal()` (Box-Muller with caching), `poisson(λ)`, `weightedChoice()`, and `fork(label)` for independent sub-streams. **`Math.random` is banned in the engine.** (The UI may use it, but only to pick a random seed number.)
 - `seed.js`: `parseSeed(input)` → integer 1–100 or an error.
 - `scenario.js`: `generateScenario(seed, templates)` → a concrete scenario object (§4.2).
-- `pricing.js`: Black-76 price and Greeks, normal CDF/PDF, tick rounding.
-- `volcurve.js`: `volAt(params, K, F)`, bump helpers, slope.
+- `pricing.js`: `DAYS_PER_YEAR` (252), `tYearsFromDays(days)`, `normCdf`/`normPdf`, `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }` (price in points, delta per point of F, gamma per point², vega in points per vol point, theta in points per trading day), `roundToTick(x, tick, mode)` (`"down" | "up" | "nearest"`, nearest breaks half-ticks toward +∞), `toEighths(x)` (nearest eighth, reduced fractions: `"14 7/8"`, `"14 1/2"`, `"3/8"`, `"14"`) and `fromEighths(str)`.
+- `volcurve.js`: `volDecimalAt(curvePts, K, F, volFloorPts = 1.0)` → decimal vol, `bump(curvePts, field, deltaPts)` → new object, `slopePerSkewPt(type, F, K, tYears, r, curvePts)` → points per 1.0 skew point.
+- `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
+- Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
 - `tape.js`: `buildTape(scenario, seed) → Tape`. It precomputes *everything* that doesn't depend on the player: `F[]`, `trueVol[]`, customer orders by step, competitor quotes by step, and resting combo quotes.
 - `engine.js`: `initState(scenario, tape)` and `step(state, actions) → { state, events }`.
 - `scoring.js`: breach-step counting and the final score.
@@ -344,7 +346,7 @@ A field is either a fixed value or a `{min, max}` range that the seed draws from
 Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface. A step written as `"waypoint0"` means "the resolved step of the first waypoint", so the jump and the realized-vol change land when the vol spike does. The end point is always `open + endNoise` (§3.3.1). Strikes are centered on the round number nearest `F0`.
 
 ### 9.2 Concrete scenario (output of `generateScenario`)
-Same structure with every range replaced by a number, plus `seed`, `templateId`, `engineVersion`, a resolved strike list, and resolved waypoint steps. Flow block example:
+Same structure with every range replaced by a number, plus `seed`, `templateId`, `engineVersion`, resolved `options.strikeMin`, `options.strikeMax` and `options.strikeStep` (which `buildStrikes` turns into the strike list), and resolved waypoint steps. Flow block example:
 ```json
 "flow": {
   "ordersPerStep": [ { "fromStep": 0, "rate": 0.6 }, { "fromStep": 152, "rate": 1.2 } ],
@@ -389,10 +391,8 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 
 | ID | Decision | Proposed default | Needed by |
 |----|----------|------------------|-----------|
-| D4 | Day count | 365 | M1 |
 | D5 | Leaderboard storage | Postgres via SQLAlchemy; SQLite locally | M7 |
 | D6 | Subdomain | `options.psuquants.com` | M8 |
-| D7 | Contract multiplier | 100 | M1 |
 
 ### Settled (v0.2)
 - Seeds are 1–100, and a seed alone defines the scenario and everything in it.
@@ -410,3 +410,11 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 - The repo root is the project root (no `options-mm/` wrapper).
 - Theme: logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar with navy text, `#1800ad` primary buttons, other psuquants.com colors as needed. System fonts.
 - Engine tests run with `node --test "tests/js/**/*.test.js"` (Node 24 rejects a bare directory argument).
+
+### Settled (M1)
+- D4: 252 trading days per year. `T = days/252`, theta per trading day, GBM `Δt = daysPerStep/252`.
+- D7: multiplier 100.
+- Black-76 edge cases: discounted intrinsic, delta ±DF when ITM and 0 when OTM or at the money (§3.4).
+- `roundToTick` "nearest" breaks exact half-ticks toward +∞. Eighths display rounds to the nearest eighth and reduces fractions.
+- `atmStrike` ties go to the lower strike. Strikes come from `options.strikeMin/strikeMax/strikeStep`.
+- Engine helpers throw on malformed input.
