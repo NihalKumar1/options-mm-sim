@@ -1,7 +1,13 @@
 import { black76, roundToTick } from "./pricing.js";
-import { volDecimalAt, bump } from "./volcurve.js";
+import { volDecimalAt, bump, slopePerSkewPt } from "./volcurve.js";
 
 const TYPES = ["call", "put"];
+const SIDES = ["buy", "sell"];
+const TRADE_ACTIONS = ["hitCompetitor", "tradeFutures", "flattenDelta"];
+
+export function isTradeAction(type) {
+  return TRADE_ACTIONS.includes(type);
+}
 
 function requireFinite(name, value) {
   if (!Number.isFinite(value)) throw new Error(`${name} must be a finite number, got ${value}`);
@@ -9,6 +15,14 @@ function requireFinite(name, value) {
 
 function requireSize(name, value) {
   if (!Number.isInteger(value) || value < 0) throw new Error(`${name} must be a whole number of contracts >= 0, got ${value}`);
+}
+
+function requirePositiveSize(name, value) {
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a whole number of contracts > 0, got ${value}`);
+}
+
+function requireOneOf(name, value, allowed) {
+  if (!allowed.includes(value)) throw new Error(`${name} must be one of ${allowed.join(", ")}, got ${value}`);
 }
 
 function requireTick(optionTick) {
@@ -37,9 +51,10 @@ export function initPlayerState(scenario) {
   };
 }
 
-function quoteOne(type, F, K, tYears, r, volDecimal, edge, size, optionTick) {
+function quoteOne(type, F, K, tYears, r, curvePts, volDecimal, edge, size, optionTick) {
   const { price, delta, gamma, vegaPerVolPt, thetaPerDay } = black76(type, F, K, tYears, r, volDecimal);
-  const greeks = { theo: price, delta, gamma, vegaPerVolPt, thetaPerDay, volPts: volDecimal * 100 };
+  const slope = slopePerSkewPt(type, F, K, tYears, r, curvePts);
+  const greeks = { theo: price, delta, gamma, vegaPerVolPt, thetaPerDay, slopePerSkewPt: slope, volPts: volDecimal * 100 };
   if (size === 0) return { ...greeks, bid: null, ask: null, bidSize: 0, askSize: 0 };
   const rawBid = roundToTick(price - edge, optionTick, "down");
   const bid = rawBid > 0 ? rawBid : 0;
@@ -60,7 +75,7 @@ export function quoteBoard(playerState, F, tYears, r, strikes, optionTick) {
     const volDecimal = volDecimalAt(volParams, K, F);
     const row = { strike: K };
     for (const type of TYPES) {
-      row[type] = quoteOne(type, F, K, tYears, r, volDecimal, strikeEdge, strikeSize, optionTick);
+      row[type] = quoteOne(type, F, K, tYears, r, volParams, volDecimal, strikeEdge, strikeSize, optionTick);
     }
     return row;
   });
@@ -108,6 +123,18 @@ export function applyAction(playerState, action, optionTick) {
       return { ...playerState, pulled: true };
     case "requote":
       return { ...playerState, pulled: false };
+    case "hitCompetitor":
+      requireFinite("hitCompetitor: strike", payload.strike);
+      requireOneOf("hitCompetitor: type", payload.type, TYPES);
+      requireOneOf("hitCompetitor: side", payload.side, SIDES);
+      requirePositiveSize("hitCompetitor: size", payload.size);
+      return playerState;
+    case "tradeFutures":
+      requireOneOf("tradeFutures: side", payload.side, SIDES);
+      requirePositiveSize("tradeFutures: qty", payload.qty);
+      return playerState;
+    case "flattenDelta":
+      return playerState;
     default:
       throw new Error(`applyAction: unknown action type ${action?.type}`);
   }

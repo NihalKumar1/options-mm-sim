@@ -130,7 +130,7 @@ export function createControls(root, { scenario, getState, dispatch, onPriceMode
   });
   syncMode();
 
-  const keys = el("p", { className: "muted keys" }, "Keys: Q/A ATM · W/S skew · E/D curv · Esc pull all");
+  const keys = el("p", { className: "muted keys" }, "Keys: Q/A ATM · W/S skew · E/D curv · F flatten Δ · Esc pull all · click a competitor price to trade it");
 
   root.append(volTitle, header, ...volRows.map((row) => row.wrap), quoteTitle, quoteInputs.wrap, pullRow, modeBtn, keys);
 

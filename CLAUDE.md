@@ -56,7 +56,7 @@ cd server && pytest -q         # server
 - [x] M1 Pricing core
 - [x] M2 Static option board
 - [x] M3 Seeds, scenarios, tape & clock
-- [ ] M4 Trading engine
+- [x] M4 Trading engine (spec changes: SPEC §3.9 details, §3.10 hit size / futures price / flatten, §3.11 unit-named Greek keys and edge captured, §4.1 matching / positions / trading / engine, §7, "Settled (M4)")
 - [ ] M5 Combos & spread ticket
 - [ ] M6 Game Over & scoring
 - [ ] M7 Leaderboard

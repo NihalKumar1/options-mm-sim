@@ -1,5 +1,9 @@
 import { netByStrike } from "../engine/positions.js";
+import { bookQuote, PRICE_EPS } from "../engine/matching.js";
 import { formatPrice, formatBid, formatSize, formatFixed } from "./format.js";
+
+const BID_KINDS = ["bid", "bidSize"];
+const ASK_KINDS = ["ask", "askSize"];
 
 const CALL_COLUMNS = [
   { key: "thetaPerDay", label: "Θ", title: "Theta: points per trading day", kind: "greek", digits: 3 },
@@ -54,28 +58,35 @@ function buildHead(thead) {
   thead.append(groups, labels);
 }
 
-function sideCells(tr, columns, side) {
+function sideCells(tr, columns, type, onCompetitorClick) {
   const cells = {};
+  const targets = { bid: null, ask: null };
   for (const column of columns) {
-    const td = el("td", `col-${column.kind} ${side}`);
+    const td = el("td", `col-${column.kind} ${type}`);
+    const group = BID_KINDS.includes(column.kind) ? "bid" : ASK_KINDS.includes(column.kind) ? "ask" : null;
+    if (group) {
+      td.addEventListener("click", () => {
+        if (targets[group]) onCompetitorClick(targets[group]);
+      });
+    }
     tr.append(td);
     cells[column.key] = td;
   }
-  return cells;
+  return { cells, targets };
 }
 
-export function createBoard(tableEl, strikes, { onStrikeMenu }) {
+export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick }) {
   tableEl.replaceChildren();
   const thead = el("thead");
   buildHead(thead);
   const tbody = el("tbody");
   const rows = strikes.map((strike) => {
     const tr = el("tr");
-    const call = sideCells(tr, CALL_COLUMNS, "call");
+    const call = sideCells(tr, CALL_COLUMNS, "call", onCompetitorClick);
     const strikeCell = el("td", "col-strike", String(strike));
     const tposCell = el("td", "col-tpos");
     tr.append(strikeCell, tposCell);
-    const put = sideCells(tr, PUT_COLUMNS, "put");
+    const put = sideCells(tr, PUT_COLUMNS, "put", onCompetitorClick);
     strikeCell.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       onStrikeMenu(strike, event.clientX, event.clientY);
@@ -108,16 +119,56 @@ function cellText(column, quote, priceMode) {
 }
 
 function isOn(column, quote) {
-  if (column.kind === "bid" || column.kind === "bidSize") return quote.bidSize > 0;
-  if (column.kind === "ask" || column.kind === "askSize") return quote.askSize > 0;
+  if (BID_KINDS.includes(column.kind)) return quote.bidSize > 0;
+  if (ASK_KINDS.includes(column.kind)) return quote.askSize > 0;
   return false;
 }
 
-function updateSide(cells, columns, quote, priceMode) {
+function competitorBid(quote, comp) {
+  if (!comp || !(comp.bidSize > 0) || !(comp.bid > 0)) return false;
+  return quote.bidSize === 0 || comp.bid > quote.bid + PRICE_EPS;
+}
+
+function competitorAsk(quote, comp) {
+  if (!comp || !(comp.askSize > 0)) return false;
+  return quote.askSize === 0 || comp.ask < quote.ask - PRICE_EPS;
+}
+
+function yours(price, size, priceMode) {
+  return size > 0 ? `${size} @ ${formatPrice(price, priceMode)}` : "none";
+}
+
+function compTitle(group, quote, comp, priceMode) {
+  const bid = group === "bid";
+  const theirs = `${bid ? comp.bidSize : comp.askSize} @ ${formatPrice(bid ? comp.bid : comp.ask, priceMode)}`;
+  const mine = bid ? yours(quote.bid, quote.bidSize, priceMode) : yours(quote.ask, quote.askSize, priceMode);
+  const verb = bid ? "sell to" : "buy from";
+  return `Competitor ${bid ? "bid" : "ask"} ${theirs} (yours: ${mine}). Click to ${verb} the competitor.`;
+}
+
+function compText(column, comp, priceMode) {
+  switch (column.kind) {
+    case "bid": return formatPrice(comp.bid, priceMode);
+    case "bidSize": return formatSize(comp.bidSize);
+    case "ask": return formatPrice(comp.ask, priceMode);
+    case "askSize": return formatSize(comp.askSize);
+    default: return "";
+  }
+}
+
+function updateSide(side, columns, quote, priceMode, comp, strike, type) {
+  const showBid = competitorBid(quote, comp);
+  const showAsk = competitorAsk(quote, comp);
+  side.targets.bid = showBid ? { strike, type, side: "sell", size: comp.bidSize } : null;
+  side.targets.ask = showAsk ? { strike, type, side: "buy", size: comp.askSize } : null;
   for (const column of columns) {
-    const cell = cells[column.key];
-    setText(cell, cellText(column, quote, priceMode));
-    cell.classList.toggle("on", isOn(column, quote));
+    const cell = side.cells[column.key];
+    const group = BID_KINDS.includes(column.kind) ? "bid" : ASK_KINDS.includes(column.kind) ? "ask" : null;
+    const showComp = (group === "bid" && showBid) || (group === "ask" && showAsk);
+    setText(cell, showComp ? compText(column, comp, priceMode) : cellText(column, quote, priceMode));
+    cell.classList.toggle("on", !showComp && isOn(column, quote));
+    cell.classList.toggle("comp", showComp);
+    if (group) setTitle(cell, showComp ? compTitle(group, quote, comp, priceMode) : "");
   }
 }
 
@@ -129,11 +180,12 @@ function overrideTitle(strike, playerState) {
   return parts.length ? `Override: ${parts.join(", ")}. ${base}` : base;
 }
 
-export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState }) {
+export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState, competitorBook }) {
   board.rows.forEach((view, i) => {
     const row = quoteRows[i];
-    updateSide(view.call, CALL_COLUMNS, row.call, priceMode);
-    updateSide(view.put, PUT_COLUMNS, row.put, priceMode);
+    const K = view.strike;
+    updateSide(view.call, CALL_COLUMNS, row.call, priceMode, bookQuote(competitorBook, K, "call"), K, "call");
+    updateSide(view.put, PUT_COLUMNS, row.put, priceMode, bookQuote(competitorBook, K, "put"), K, "put");
     view.tr.classList.toggle("atm", view.strike === atmStrike);
     const overridden = playerState.edgeOverrides[view.strike] !== undefined || playerState.sizeOverrides[view.strike] !== undefined;
     view.strikeCell.classList.toggle("overridden", overridden);
@@ -142,4 +194,23 @@ export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions,
     setText(view.tposCell, String(tpos.net));
     setTitle(view.tposCell, `Calls ${tpos.calls} · Puts ${tpos.puts}`);
   });
+}
+
+function flash(cell, className) {
+  cell.classList.remove("flash-buy", "flash-sell");
+  void cell.offsetWidth;
+  cell.classList.add(className);
+}
+
+export function flashFills(board, fills) {
+  const byStrike = new Map(board.rows.map((view) => [view.strike, view]));
+  for (const fill of fills) {
+    for (const leg of fill.legs) {
+      const view = byStrike.get(leg.strike);
+      if (!view || (leg.type !== "call" && leg.type !== "put")) continue;
+      const bought = (fill.playerSide === "buy") === (leg.ratio > 0);
+      const atBid = fill.source === "hitCompetitor" ? !bought : bought;
+      flash(view[leg.type].cells[atBid ? "bid" : "ask"], bought ? "flash-buy" : "flash-sell");
+    }
+  }
 }
