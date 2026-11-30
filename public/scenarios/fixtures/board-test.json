@@ -1,0 +1,36 @@
+{
+  "seed": null,
+  "templateId": "BOARD_TEST",
+  "engineVersion": 1,
+  "title": "Board test",
+  "description": "A fixed, hand-written scenario for the static option board and engine tests.",
+  "underlying": { "symbol": "PSQ", "F0": 370, "futuresTick": 0.25, "futuresHalfSpread": 0.25 },
+  "options": { "strikeMin": 220, "strikeMax": 520, "strikeStep": 10, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100 },
+  "time": { "numSteps": 300, "daysAtStart": 60, "daysPerStep": 0.01, "rate": 0.05 },
+  "openVol": { "atm": 21, "skew": -3, "curv": 0.8 },
+  "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
+  "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
+  "trueVolWaypoints": [
+    { "step": 150, "dAtm": 4, "dSkew": -1, "dCurv": 0 },
+    { "step": 240, "dAtm": 1, "dSkew": -0.25, "dCurv": 0 }
+  ],
+  "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
+  "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
+  "realizedVol": [ { "fromStep": 0, "vol": 0.18 }, { "fromStep": 150, "vol": 0.32 } ],
+  "drift": 0,
+  "jumps": [ { "step": 150, "pct": -0.025 } ],
+  "playerStart": { "edge": 0.25, "quoteSize": 20 },
+  "flow": {
+    "ordersPerStep": [ { "fromStep": 0, "rate": 0.6 }, { "fromStep": 150, "rate": 1.2 } ],
+    "informedShare": 0.6,
+    "informedAggression": 0.05,
+    "noiseAggression": 0.4,
+    "sizeDist": { "min": 5, "max": 50 },
+    "spreadShare": 0.3,
+    "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle"],
+    "strikeWeighting": { "type": "gaussianDelta", "width": 0.25 }
+  },
+  "competitor": { "baseEdge": 0.35, "size": 10, "aggressiveEpisodes": 1 },
+  "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40] },
+  "risk": { "deltaLimit": 50, "vegaLimit": 5000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
+}

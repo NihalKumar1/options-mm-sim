@@ -43,6 +43,23 @@ def test_scenarios_index_is_served(client):
     assert response.json() == []
 
 
+def test_board_fixture_is_served(client):
+    response = client.get("/scenarios/fixtures/board-test.json")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    body = response.json()
+    assert body["templateId"] == "BOARD_TEST"
+    assert body["options"]["strikeMin"] == 220
+
+
+def test_play_page_loads_its_module_and_stylesheet(client):
+    html = client.get("/play").text
+    assert '<script type="module" src="/js/main.js"></script>' in html
+    assert 'href="/css/play.css"' in html
+    assert client.get("/css/play.css").status_code == 200
+    assert client.get("/js/main.js").headers["content-type"].startswith("text/javascript")
+
+
 def test_scenarios_are_read_only(client):
     assert client.post("/scenarios/index.json").status_code == 405
     assert client.put("/scenarios/index.json").status_code == 405
@@ -56,6 +73,7 @@ def test_missing_file_is_404(client):
 def test_static_responses_are_not_cached(client):
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert client.get("/css/style.css").headers["cache-control"] == "no-cache"
+    assert client.get("/css/play.css").headers["cache-control"] == "no-cache"
     assert client.get("/scenarios/index.json").headers["cache-control"] == "no-cache"
 
 

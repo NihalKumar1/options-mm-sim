@@ -5,8 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play · PSU Quants Options MM</title>
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/play.css">
 </head>
-<body>
-  <h1>Play</h1>
+<body class="play">
+  <header class="topbar">
+    <a class="wordmark home-link" href="/">PSU Quants Options MM</a>
+  </header>
+  <div class="hud mono">
+    <span id="hud-label" class="muted"></span>
+    <span><span id="hud-symbol"></span> F <strong id="hud-f"></strong></span>
+    <span>DTE <strong id="hud-dte"></strong></span>
+    <span>r <strong id="hud-r"></strong></span>
+  </div>
+  <p id="load-error" class="load-error" hidden></p>
+  <main class="play-grid">
+    <div class="col col-left">
+      <section id="risk-panel" class="panel"></section>
+      <section id="controls" class="panel"></section>
+    </div>
+    <div class="col col-center">
+      <section class="panel board-panel">
+        <h2>Option board</h2>
+        <div class="board-scroll">
+          <table id="board" class="board mono"></table>
+        </div>
+      </section>
+      <section class="panel slot">
+        <h2>Combos</h2>
+        <p class="muted">Spreads and the spread ticket will appear here.</p>
+      </section>
+    </div>
+    <div class="col col-right">
+      <section class="panel slot">
+        <h2>Trade list</h2>
+        <p class="muted">Your fills will appear here.</p>
+      </section>
+      <section class="panel slot">
+        <h2>Market trades</h2>
+        <p class="muted">All prints will appear here.</p>
+      </section>
+      <section class="panel slot">
+        <h2>Futures</h2>
+        <p class="muted">Futures hedging will appear here.</p>
+      </section>
+      <section class="panel">
+        <h2>Vol smile</h2>
+        <canvas id="smile" class="smile"></canvas>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>
