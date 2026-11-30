@@ -12,9 +12,13 @@ import { createHud, formatClock } from "./hud.js";
 import { createTicker } from "./orders.js";
 import { createTradeList } from "./trades.js";
 import { createFuturesBox } from "./futures.js";
+import { createComboPanel } from "./combos.js";
+import { createTicket } from "./ticket.js";
+import { liveCombos, recentSpreadOrders } from "../engine/trading.js";
 import { drawSmile, drawHistory } from "./charts.js";
 
 export const MS_PER_STEP = 1000;
+const CUSTOMER_SPREAD_LOOKBACK_STEPS = 10;
 
 function emptyHistory() {
   return { F: [], atmPts: [] };
@@ -60,6 +64,11 @@ export function createGame({ seed, scenario, tape, elements }) {
   const board = createBoard(elements.board, state.strikes, {
     onStrikeMenu: popover.open,
     onCompetitorClick: (payload) => dispatch({ type: "hitCompetitor", payload }),
+    onTheoClick: (cell) => ticket.toggleCell(cell),
+  });
+  const ticket = createTicket(elements.ticket, { seed, strikes: state.strikes, dispatch, onChange: () => render() });
+  const comboPanel = createComboPanel(elements.combos, {
+    onSelect: (entry) => (entry.combo ? ticket.loadCombo(entry.combo) : ticket.loadStructure(entry.spread, entry.key)),
   });
   const riskPanel = createRiskPanel(elements.riskPanel);
   const ticker = createTicker(elements.ticker, { timeOf });
@@ -86,7 +95,12 @@ export function createGame({ seed, scenario, tape, elements }) {
       positions: state.positions,
       playerState: player,
       competitorBook: bookFromQuotes(state.competitorQuotes),
+      picked: ticket.pickedCells(),
     });
+    const combos = liveCombos(state);
+    const customerOrders = recentSpreadOrders(state.tape, state.step, CUSTOMER_SPREAD_LOOKBACK_STEPS);
+    comboPanel.update({ combos, customerOrders, rows, priceMode, selectedKey: ticket.selectedKey() });
+    ticket.update({ rows, combos, priceMode, finished: isFinished(state) });
     const greeks = aggregateGreeks(state.positions, rows, state.F, multiplier);
     const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
     riskPanel.update({ ...greeks, pnlDollars }, state.positions);
@@ -140,6 +154,8 @@ export function createGame({ seed, scenario, tape, elements }) {
     record();
     ticker.clear();
     trades.clear();
+    comboPanel.clear();
+    ticket.clear();
     render();
   }
 

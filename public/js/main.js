@@ -70,6 +70,8 @@ async function boot() {
       ticker: document.getElementById("ticker"),
       trades: document.getElementById("trades"),
       futures: document.getElementById("futures"),
+      combos: document.getElementById("combos"),
+      ticket: document.getElementById("ticket"),
       smile: document.getElementById("smile"),
       history: document.getElementById("history"),
     },

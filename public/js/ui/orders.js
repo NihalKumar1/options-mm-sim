@@ -15,7 +15,7 @@ function sideText(side) {
 }
 
 function withText(event) {
-  if (event.aggressor === "player") return "You→Comp";
+  if (event.aggressor === "player") return event.counterparty === "resting" ? "You→Combo" : "You→Comp";
   return event.counterparty === "player" ? "You" : "Comp";
 }
 
@@ -24,6 +24,7 @@ function tradeRow(event, timeOf) {
   tr.className = event.aggressorSide;
   const mine = event.aggressor === "player" || event.counterparty === "player";
   tr.classList.toggle("mine", mine);
+  tr.classList.toggle("spread", event.kind === "spread");
   tr.append(
     cell(timeOf(event.step)),
     cell(event.label, "label"),
@@ -39,6 +40,7 @@ function noTradeRow(event, timeOf) {
   const { order } = event;
   const tr = document.createElement("tr");
   tr.className = "none";
+  tr.classList.toggle("spread", order.kind === "spread");
   tr.title = `No one crossed this ${order.side} order's limit of ${formatFixed(order.limit, 2)}`;
   tr.append(
     cell(timeOf(event.step)),

@@ -15,6 +15,7 @@ const SOURCE_TITLES = {
   hitCompetitor: "You traded on the competitor's quote",
   futures: "Futures hedge",
   flattenDelta: "Flatten Δ futures hedge",
+  tradeCombo: "You traded a resting combo quote",
 };
 
 function fillRow(fill, timeOf) {

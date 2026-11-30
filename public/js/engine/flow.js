@@ -1,11 +1,8 @@
 import { roundToTick } from "./pricing.js";
 import { regimeAt, tYearsAt, trueQuote } from "./market.js";
+import { single, vertical, butterfly, riskReversal, straddle, strangle } from "./spreads.js";
 
 const MAX_SPREAD_WIDTH_STRIKES = 2;
-
-function letter(type) {
-  return type === "call" ? "C" : "P";
-}
 
 function otmType(K, F) {
   return K >= F ? "call" : "put";
@@ -35,33 +32,22 @@ const STRUCTURES = {
     const type = otmType(strikes[i], F);
     const j = type === "call" ? i + w : i - w;
     if (j < 0 || j >= strikes.length) return null;
-    const legs = [{ strike: strikes[i], type, ratio: 1 }, { strike: strikes[j], type, ratio: -1 }];
-    const [lo, hi] = [strikes[Math.min(i, j)], strikes[Math.max(i, j)]];
-    return { legs, label: `${letter(type)} ${lo}/${hi} vert` };
+    return vertical(type, strikes[i], strikes[j]);
   },
   butterfly(i, w, strikes, F) {
     if (i - w < 0 || i + w >= strikes.length) return null;
-    const type = otmType(strikes[i], F);
-    const legs = [
-      { strike: strikes[i - w], type, ratio: 1 },
-      { strike: strikes[i], type, ratio: -2 },
-      { strike: strikes[i + w], type, ratio: 1 },
-    ];
-    return { legs, label: `${letter(type)} ${strikes[i - w]}/${strikes[i]}/${strikes[i + w]} fly` };
+    return butterfly(otmType(strikes[i], F), strikes[i - w], strikes[i], strikes[i + w]);
   },
   riskReversal(i, w, strikes) {
     if (i - w < 0 || i + w >= strikes.length) return null;
-    const legs = [{ strike: strikes[i + w], type: "call", ratio: 1 }, { strike: strikes[i - w], type: "put", ratio: -1 }];
-    return { legs, label: `RR ${strikes[i - w]}P/${strikes[i + w]}C` };
+    return riskReversal(strikes[i - w], strikes[i + w]);
   },
   straddle(i, w, strikes) {
-    const legs = [{ strike: strikes[i], type: "call", ratio: 1 }, { strike: strikes[i], type: "put", ratio: 1 }];
-    return { legs, label: `${strikes[i]} straddle` };
+    return straddle(strikes[i]);
   },
   strangle(i, w, strikes) {
     if (i - w < 0 || i + w >= strikes.length) return null;
-    const legs = [{ strike: strikes[i - w], type: "put", ratio: 1 }, { strike: strikes[i + w], type: "call", ratio: 1 }];
-    return { legs, label: `${strikes[i - w]}/${strikes[i + w]} strangle` };
+    return strangle(strikes[i - w], strikes[i + w]);
   },
 };
 
@@ -84,7 +70,7 @@ function drawSingle(strikes, weights, market, otmShare, rng) {
   const K = rng.weightedChoice(strikes, weights);
   const otm = rng.uniform() < otmShare;
   const type = (K >= market.F) === otm ? "call" : "put";
-  return { legs: [{ strike: K, type, ratio: 1 }], label: `${letter(type)} ${K}` };
+  return single(type, K);
 }
 
 function drawKind(spreadTypes, rng) {
