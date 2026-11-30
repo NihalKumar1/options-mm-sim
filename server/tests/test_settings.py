@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app import create_app
-from settings import DEFAULT_DATABASE_URL, Settings, load_settings
+from server.app import create_app
+from server.settings import DEFAULT_DATABASE_URL, Settings, load_settings
 
 
 def test_defaults_when_env_is_empty():
@@ -38,3 +38,11 @@ def test_no_cors_by_default():
     with TestClient(create_app(load_settings({}))) as client:
         response = client.get("/healthz", headers={"Origin": "https://a.example"})
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_static_files_served_by_default():
+    assert load_settings({}).serve_static is True
+
+
+def test_vercel_env_turns_off_static_files():
+    assert load_settings({"VERCEL": "1"}).serve_static is False

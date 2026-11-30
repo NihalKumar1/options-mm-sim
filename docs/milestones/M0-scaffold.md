@@ -1,5 +1,7 @@
 # M0: Scaffold & deploy skeleton
 
+Hosting later moved to Vercel + Neon; see SPEC §2 and §12.
+
 > Paste the prompt below into Claude Code (VS Code) from the repo root.
 
 ---

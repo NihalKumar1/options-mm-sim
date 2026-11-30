@@ -9,12 +9,12 @@ Read `CLAUDE.md` and `docs/SPEC.md` §3.3.1, §3.11, §5.1. We're doing **Milest
 **Goal:** every game ends with a Game Over screen. The final P&L is marked against the hidden **true** vol surface at the last step, and there are explicit penalties for **how long** the delta and vega limits were breached.
 
 **Build:**
-1. `web/js/engine/scoring.js`
+1. `public/js/engine/scoring.js`
    - `updateBreaches(breachState, greeks, risk)` is called once per step, **after** that step's actions and fills. It increments `deltaBreachSteps` when |Δ| > `deltaLimit` and `vegaBreachSteps` when |Vega| > `vegaLimit`. **Time in breach only**: being far over the limit costs the same per step as being just over.
    - `finalScore(state, tape, scenario)` → `{ pnlOwn, pnlTrue, deltaBreachSteps, vegaBreachSteps, penaltyDelta, penaltyVega, penalty, score, fills, volume, edgeCaptured }`, implementing SPEC §5.1 exactly. `pnlTrue` marks every option at Black-76 using `F[N]`, `T(N)` and **`trueVol[N]`** (the hidden end surface = opening implied vol plus seeded noise), with futures at `F[N]`. `score = pnlTrue − penalty`.
 2. Engine: call `updateBreaches` inside `step`, stop at `numSteps`, and set `state.gameOver = true`.
 3. HUD: limit bars for |Δ| vs `deltaLimit` and |Vega| vs `vegaLimit` (amber at 80%, red when breached). Under each, show "breached: X steps · −$Y".
-4. `web/js/ui/gameover.js`: a Game Over overlay with
+4. `public/js/ui/gameover.js`: a Game Over overlay with
    - the **scenario type and description, now revealed**;
    - a score breakdown: P&L at own theo, P&L at true surface, delta breach steps → penalty, vega breach steps → penalty, **final score**;
    - a "Your vol vs true vol" section: final ATM/skew/curv (yours vs true), a smile overlay chart (yours vs true at the final step), and a chart of the true ATM path over the game vs your ATM;

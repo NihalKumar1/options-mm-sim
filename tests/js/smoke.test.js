@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const engineDir = fileURLToPath(new URL("../../web/js/engine/", import.meta.url));
+const engineDir = fileURLToPath(new URL("../../public/js/engine/", import.meta.url));
 const engineModules = readdirSync(engineDir).filter((name) => name.endsWith(".js")).sort();
 
 test("engine directory contains modules", () => {

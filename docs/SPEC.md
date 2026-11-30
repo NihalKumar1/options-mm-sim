@@ -27,24 +27,29 @@ Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Ak
 ## 2. Architecture
 
 ```
- Browser (all game logic)                          Python server (Render)
+ Browser (all game logic)                          Vercel
  ┌──────────────────────────────────┐             ┌──────────────────────────┐
- │ UI (board, controls, charts)     │             │ serves /web static files  │
- │        │ actions        ▲ state  │             │ POST /api/scores          │
- │        ▼                │        │  POST once  │ GET  /api/leaderboard     │
- │ Engine (pure, deterministic)     │ ──────────► │ GET  /healthz             │
- │  prng · scenario · pricing       │  name+score │ DB: one `scores` table    │
- │  volcurve · tape · engine · score│             └──────────────────────────┘
- └──────────────────────────────────┘
+ │ UI (board, controls, charts)     │  GET files  │ CDN: public/ (pages, css,│
+ │        │ actions        ▲ state  │ ◄────────── │ js, scenarios JSON)      │
+ │        ▼                │        │             ├──────────────────────────┤
+ │ Engine (pure, deterministic)     │  POST once  │ Function (FastAPI):      │
+ │  prng · scenario · pricing       │ ──────────► │ POST /api/scores         │
+ │  volcurve · tape · engine · score│  name+score │ GET  /api/leaderboard    │
+ └──────────────────────────────────┘             │ GET  /healthz            │
+                                                  └────────────┬─────────────┘
+                                                               │ SQLAlchemy
+                                                  ┌────────────▼─────────────┐
+                                                  │ Neon Postgres: `scores`  │
+                                                  └──────────────────────────┘
 ```
 
-**The simulation runs entirely in the browser.** The server never runs a tick. It serves the static frontend and two tiny endpoints: post a score, and read a seed's leaderboard. With ~20 people posting once each at the end of a game, the load is trivial.
+**The simulation runs entirely in the browser.** The server never runs a tick. The static frontend comes from a CDN, and the server only has two tiny endpoints: post a score, and read a seed's leaderboard. With ~20 people posting once each at the end of a game, the load is trivial.
 
 **D1: Python framework (settled in M0).** FastAPI + Uvicorn, matching the exchange so club devs only need to know one stack.
 
 **D2: Frontend tooling (settled in M0).** Plain HTML/CSS + native ES modules, no build step, matching the exchange (`/static/*.js`). Charts are drawn on `<canvas>` by hand, with no chart library.
 
-**D3: Hosting layout (settled in M0).** One Render Python web service that serves both `/` (static) and `/api/*`.
+**D3: Hosting layout (settled; moved to Vercel after M1).** Vercel. Everything in `public/` (pages, CSS, JS, and the scenario JSON) is served from Vercel's CDN with clean URLs (`/play` serves `play.html`), configured in `vercel.json` along with `Cache-Control: no-cache` on every path. The FastAPI app (`server/app.py`) runs as one Vercel Function, found through `[tool.vercel] entrypoint = "server.app:app"` in `pyproject.toml`, and handles only `/api/*` and `/healthz`. Locally the same app also serves `public/` (it skips that when Vercel's `VERCEL` env var is set), so `uvicorn` alone runs the full site. It isn't on Render because the game runs entirely in the browser, so the site should load instantly from a CDN instead of waiting about a minute for a sleeping free Render service to start. The exchange stays on Render because it needs a long-running WebSocket server, which this app doesn't.
 
 ---
 
@@ -157,7 +162,7 @@ For each customer order arriving at step `s`, in tape order:
 ## 4. Engine design
 
 ### 4.1 Pure functions
-All engine code lives in `web/js/engine/` and is **pure and DOM-free**. It must run unchanged under Node for tests.
+All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It must run unchanged under Node for tests.
 - `prng.js`: seeded PRNG (*proposed sfc32*, seeded via a string hash such as cyrb128), plus `uniform()`, `normal()` (Box-Muller with caching), `poisson(λ)`, `weightedChoice()`, and `fork(label)` for independent sub-streams. **`Math.random` is banned in the engine.** (The UI may use it, but only to pick a random seed number.)
 - `seed.js`: `parseSeed(input)` → integer 1–100 or an error.
 - `scenario.js`: `generateScenario(seed, templates)` → a concrete scenario object (§4.2).
@@ -171,7 +176,7 @@ All engine code lives in `web/js/engine/` and is **pure and DOM-free**. It must 
 
 ### 4.2 Seeds and scenario generation
 - A **seed** is an integer from **1 to 100**. It's the only thing a player needs to share ("everyone play seed 42").
-- **Scenario templates** live in `scenarios/templates/*.json` and are listed in a fixed order in `scenarios/index.json`. Each template is a scenario type (e.g. CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE). It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
+- **Scenario templates** live in `public/scenarios/templates/*.json` and are listed in a fixed order in `public/scenarios/index.json`. Each template is a scenario type (e.g. CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE). It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
 - `generateScenario(seed, templates)` uses `rng = createRng("scenario:" + seed)`. It (1) picks a template by weight, then (2) draws every ranged field. The output is a concrete scenario object (shape in §9). `buildTape` then uses a separate stream, `createRng("tape:" + seed)`, with forks per component.
 - Changing templates, `index.json`, or generation logic changes what every seed means. That requires bumping `engineVersion` (§5.2).
 - The HUD shows the seed number. The scenario type and description are revealed on the Game Over screen (so the player has to read the market rather than the label). *Tunable if you'd rather show it up front.*
@@ -236,7 +241,13 @@ GET  /api/leaderboard?seed=42&limit=50
 - The leaderboard only shows rows whose `engine_version` matches the current version, so old scores don't mix with a re-tuned game.
 - No live updates: the leaderboard page loads once, and there's a manual Refresh button.
 - The client remembers the last name used (`localStorage`, in try/catch).
-- **DECISION D5: Storage.** *Proposed: Postgres* (Render Postgres, or Neon/Supabase free tier) via SQLAlchemy, with SQLite locally for development. A plain SQLite file on a Render free web service is **wiped on every deploy or restart**, so it only works with a paid persistent disk. Check Render's current free-tier limits before choosing.
+- **D5: Storage (settled).** Neon free Postgres via SQLAlchemy in production, SQLite locally (the default `DATABASE_URL`).
+  - Production reads `DATABASE_URL` from the Vercel project's environment variables. It must be Neon's **pooled** connection string, whose host has `-pooler` in it: `postgresql://user:pass@ep-xxx-pooler.<region>.aws.neon.tech/db?sslmode=require&channel_binding=require`.
+  - Neon's pooler is PgBouncer in transaction mode, so the app uses no session state (`SET`, `LISTEN/NOTIFY`, SQL-level `PREPARE`, temp tables, session advisory locks).
+  - The SQLAlchemy engine uses `poolclass=NullPool` for Postgres. A Vercel Function instance can be frozen between requests, so the app opens a connection per request and leaves pooling to Neon's pooler instead of holding connections that may have gone stale.
+  - Driver: psycopg 3 (`psycopg[binary]`), added in M7. With SQLAlchemy 2.1 a `postgresql://` URL selects psycopg 3; with 2.0 the app must use `postgresql+psycopg://`.
+  - The free tier suspends the database after 5 minutes idle and resumes it in a few hundred milliseconds on the next connection. Free projects don't expire.
+  - Not Render Postgres: Render's free Postgres databases expire after 30 days.
 
 ---
 
@@ -281,26 +292,27 @@ The repo root is the project root.
 ├── docs/
 │   ├── SPEC.md                 ← this file
 │   └── milestones/M0…M8.md     ← one Claude Code prompt per milestone
-├── scenarios/
-│   ├── index.json              ← ordered list of template ids
-│   ├── templates/*.json        ← scenario types with {min,max} ranges
-│   └── fixtures/board-test.json← one concrete scenario for M2 and tests
-├── web/                        ← static frontend (served at /)
+├── public/                     ← static frontend (Vercel CDN; served at /)
 │   ├── index.html  play.html  leaderboard.html  manual.html
 │   ├── css/style.css
-│   └── js/
-│       ├── engine/  prng.js seed.js scenario.js pricing.js volcurve.js strikes.js state.js
-│       │            tape.js engine.js matching.js positions.js spreads.js scoring.js
-│       ├── ui/      board.js controls.js riskpanel.js combos.js ticket.js charts.js hud.js gameover.js
-│       ├── api.js
-│       └── main.js
+│   ├── js/
+│   │   ├── engine/  prng.js seed.js scenario.js pricing.js volcurve.js strikes.js state.js
+│   │   │            tape.js engine.js matching.js positions.js spreads.js scoring.js
+│   │   ├── ui/      board.js controls.js riskpanel.js combos.js ticket.js charts.js hud.js gameover.js
+│   │   ├── api.js
+│   │   └── main.js
+│   └── scenarios/
+│       ├── index.json              ← ordered list of template ids
+│       ├── templates/*.json        ← scenario types with {min,max} ranges
+│       └── fixtures/board-test.json← one concrete scenario for M2 and tests
 ├── tests/js/                   ← node --test unit tests for engine
 ├── tools/simulate.mjs          ← bot runner for tuning all 100 seeds (M8)
-├── server/
-│   ├── app.py  settings.py  db.py  models.py   ← db.py, models.py added in M7
-│   ├── requirements.txt
+├── server/                     ← Python package; the Vercel Function
+│   ├── __init__.py  app.py  settings.py  db.py  models.py   ← db.py, models.py added in M7
+│   ├── requirements.txt        ← full local list (runtime + test)
 │   └── tests/                  ← pytest
-└── render.yaml
+├── pyproject.toml              ← Vercel entrypoint, Python 3.14, runtime dependencies
+└── vercel.json                 ← clean URLs, no-cache headers
 ```
 
 ---
@@ -364,7 +376,7 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 
 | # | Milestone | Done when |
 |---|-----------|-----------|
-| M0 | Scaffold & deploy skeleton | Python server serves `/web`, `/healthz`, tests run, Render deploy works |
+| M0 | Scaffold & deploy skeleton | Python server serves the site and `/healthz`, tests run, deploy skeleton works (built for Render; hosting moved to Vercel after M1) |
 | M1 | Pricing core | Black-76, Greeks, vol curve, tick rounding, all tested in Node |
 | M2 | Static option board | Full board renders from a fixture scenario, vol buttons reprice live |
 | M3 | Seeds, scenarios, tape & clock | Seeds 1–100 → scenario → tape; random/custom seed start; clock plays it |
@@ -391,7 +403,6 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 
 | ID | Decision | Proposed default | Needed by |
 |----|----------|------------------|-----------|
-| D5 | Leaderboard storage | Postgres via SQLAlchemy; SQLite locally | M7 |
 | D6 | Subdomain | `options.psuquants.com` | M8 |
 
 ### Settled (v0.2)
@@ -404,12 +415,15 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 - Pause allowed; no speed control.
 
 ### Settled (M0)
-- D1: FastAPI + Uvicorn with the exchange's pins (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1), Python 3.14.4 on Render.
+- D1: FastAPI + Uvicorn with the exchange's pins (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1), Python 3.14 (`requires-python = "~=3.14.0"`; Vercel pins minor versions only).
 - D2: plain HTML/CSS + native ES modules, no build step, no npm runtime dependencies.
-- D3: one Render free web service serving static files, `/scenarios`, `/healthz`, and `/api`. No CORS needed (`ALLOWED_ORIGINS` exists but is empty).
 - The repo root is the project root (no `options-mm/` wrapper).
 - Theme: logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar with navy text, `#1800ad` primary buttons, other psuquants.com colors as needed. System fonts.
 - Engine tests run with `node --test "tests/js/**/*.test.js"` (Node 24 rejects a bare directory argument).
+
+### Settled (hosting move, after M1)
+- D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
+- D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
 
 ### Settled (M1)
 - D4: 252 trading days per year. `T = days/252`, theta per trading day, GBM `Δt = daysPerStep/252`.

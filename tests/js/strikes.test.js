@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildStrikes, atmStrike } from "../../web/js/engine/strikes.js";
+import { buildStrikes, atmStrike } from "../../public/js/engine/strikes.js";
 
 const scenario = (strikeMin, strikeMax, strikeStep) => ({ options: { strikeMin, strikeMax, strikeStep } });
 

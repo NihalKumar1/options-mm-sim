@@ -1,12 +1,15 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import create_app
+from server.app import create_app
+from server.settings import load_settings
 
 
 @pytest.fixture
 def client():
-    with TestClient(create_app()) as test_client:
+    with TestClient(create_app(load_settings({}))) as test_client:
         yield test_client
 
 
@@ -54,3 +57,13 @@ def test_static_responses_are_not_cached(client):
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert client.get("/css/style.css").headers["cache-control"] == "no-cache"
     assert client.get("/scenarios/index.json").headers["cache-control"] == "no-cache"
+
+
+def test_no_static_files_when_serve_static_is_off():
+    settings = replace(load_settings({}), serve_static=False)
+    with TestClient(create_app(settings)) as test_client:
+        assert test_client.get("/healthz").text == "ok"
+        assert test_client.get("/").status_code == 404
+        assert test_client.get("/play").status_code == 404
+        assert test_client.get("/js/engine/pricing.js").status_code == 404
+        assert test_client.get("/scenarios/index.json").status_code == 404

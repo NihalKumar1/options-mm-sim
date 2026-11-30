@@ -11,22 +11,22 @@ A browser game for PSU Quants members. A player market-makes options on one fict
 **The full design is in `docs/SPEC.md`. Read it before any non-trivial change.** Milestone task prompts are in `docs/milestones/`.
 
 ## Architecture in one paragraph
-All game logic runs **in the browser**. `web/js/engine/` is a pure, deterministic, DOM-free engine (seed → `generateScenario` → `buildTape` → `step(state, actions)`). `web/js/ui/` renders it. The Python server (`server/`) only serves static files and two endpoints: `POST /api/scores` and `GET /api/leaderboard?seed=`. It never runs the simulation. No WebSockets, no rooms, no live updates.
+All game logic runs **in the browser**. `public/js/engine/` is a pure, deterministic, DOM-free engine (seed → `generateScenario` → `buildTape` → `step(state, actions)`). `public/js/ui/` renders it. In production, Vercel's CDN serves everything in `public/` and the Python server (`server/`, one Vercel Function) only has `/healthz` and two endpoints: `POST /api/scores` and `GET /api/leaderboard?seed=`. Locally the same FastAPI app also serves `public/`. It never runs the simulation. No WebSockets, no rooms, no live updates.
 
 ## Stack
 - Frontend: plain HTML/CSS + native ES modules, **no build step, no frameworks, no runtime npm dependencies**. Charts are hand-drawn on `<canvas>`.
 - Engine tests: Node's built-in test runner (`node --test`). Node ≥ 20, dev-only.
-- Server: Python 3.14 (Render pins 3.14.4), FastAPI + Uvicorn, with the same pins as the exchange (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1). SQLAlchemy arrives in M7: SQLite locally, Postgres in production (see SPEC §5.2, D5).
-- Styling: system fonts; logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar, `#1800ad` primary buttons, other psuquants.com colors as needed (variables in `web/css/style.css`).
-- Deploy: Render (`render.yaml`), one web service serving static files and the API.
+- Server: Python 3.14 (`requires-python = "~=3.14.0"` in `pyproject.toml`), FastAPI + Uvicorn, with the same pins as the exchange (fastapi 0.141.1, uvicorn[standard] 0.54.0, pytest 9.1.1, httpx2 2.13.1). Runtime pins live in both `pyproject.toml` (what Vercel installs) and `server/requirements.txt` (local, plus test deps); a pytest test keeps them in sync. SQLAlchemy arrives in M7: SQLite locally, Neon Postgres in production (see SPEC §5.2, D5).
+- Styling: system fonts; logo navy `#000b3d` page, silver gradient `#e9f0f3 → #a2a5ac` top bar, `#1800ad` primary buttons, other psuquants.com colors as needed (variables in `public/css/style.css`).
+- Deploy: Vercel. `public/` is served from the CDN (`vercel.json`: clean URLs, no-cache headers); the FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) for `/api/*` and `/healthz`. Leaderboard database: Neon free Postgres via the pooled `DATABASE_URL` set in Vercel project settings.
 - *(If a decision in SPEC §12 changes, update this section.)*
 - Reference repos: the exchange ([PSU-Quants/psuquants-exchange](https://github.com/PSU-Quants/psuquants-exchange)) for server and static-file patterns, and psuquants.com ([PSU-Quants/website](https://github.com/PSU-Quants/website)) for colors and branding. If you have local clones, put their paths in your own `~/.claude/CLAUDE.md`, not here.
 
 ## Commands
 ```bash
-# run locally (serves web/ at http://localhost:8000)
-cd server && python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-uvicorn app:app --reload --port 8000
+# run locally from the repo root (serves public/ and the API at http://localhost:8000)
+python -m venv server/.venv && source server/.venv/bin/activate && pip install -r server/requirements.txt
+uvicorn server.app:app --reload --port 8000
 
 # tests
 node --test "tests/js/**/*.test.js"   # engine (repo root; a bare directory argument fails on Node 24)
@@ -34,12 +34,12 @@ cd server && pytest -q         # server
 ```
 
 ## Hard rules
-1. **Determinism is sacred.** Never use `Math.random`, `Date.now()`, or anything time- or environment-dependent inside `web/js/engine/`. All randomness comes from `prng.js`, seeded from the seed number. (The UI may use `Math.random` only to pick a random seed 1–100.)
+1. **Determinism is sacred.** Never use `Math.random`, `Date.now()`, or anything time- or environment-dependent inside `public/js/engine/`. All randomness comes from `prng.js`, seeded from the seed number. (The UI may use `Math.random` only to pick a random seed 1–100.)
 2. **Nothing the market does depends on the player.** `generateScenario(seed)` and `buildTape(scenario, seed)` run once, up front, with no access to player state.
 3. **Actions apply only at step boundaries**, in queue order. Every player input goes through the action queue, which keeps `step()` deterministic and testable.
-4. **The engine is pure.** No DOM, no `window`, no `fetch` in `web/js/engine/`. Engine modules must import cleanly under Node.
+4. **The engine is pure.** No DOM, no `window`, no `fetch` in `public/js/engine/`. Engine modules must import cleanly under Node.
 5. **Units:** vol params are in vol points (21.0 = 21%); `T` is in years (trading days/252, `tYearsFromDays`); vega is $ per vol point; prices are decimal internally, with eighths for display only; dollar values = points × `multiplier`.
-6. **Bump `engineVersion`** whenever a change would alter what any seed produces (templates, `scenarios/index.json`, generation, tape, matching, or scoring), and say so in the commit message. The leaderboard only shows scores from the current version.
+6. **Bump `engineVersion`** whenever a change would alter what any seed produces (templates, `public/scenarios/index.json`, generation, tape, matching, or scoring), and say so in the commit message. The leaderboard only shows scores from the current version.
 7. **Don't add anti-cheat.** No score verification, action-log uploads, rate limits, or attempt limits. Server validation is basic input sanity only (SPEC §5.2).
 8. Keep files small and focused (UI modules under ~300 lines). Prefer clear names over cleverness.
 9. Don't add dependencies (npm or pip) without asking first.

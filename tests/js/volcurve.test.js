@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { black76, tYearsFromDays } from "../../web/js/engine/pricing.js";
-import { volDecimalAt, bump, slopePerSkewPt } from "../../web/js/engine/volcurve.js";
+import { black76, tYearsFromDays } from "../../public/js/engine/pricing.js";
+import { volDecimalAt, bump, slopePerSkewPt } from "../../public/js/engine/volcurve.js";
 
 function close(actual, expected, tol, label = "") {
   assert.ok(Math.abs(actual - expected) <= tol, `${label} expected ${expected}, got ${actual} (tol ${tol})`);

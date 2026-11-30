@@ -2,48 +2,53 @@
 
 A browser game for PSU Quants members: market-make options on one fictional futures contract, take fills from scripted seeded order flow, hedge, and get scored at Game Over. The full design is in [docs/SPEC.md](docs/SPEC.md).
 
-All game logic runs in the browser (`web/js/engine/`). The Python server in `server/` serves the static site, the `scenarios/` folder, `/healthz`, and (from M7) the leaderboard API.
+All game logic runs in the browser (`public/js/engine/`). In production, Vercel serves everything in `public/` from its CDN, and the FastAPI app in `server/` runs as one Vercel Function for `/healthz` and (from M7) the leaderboard API. Locally, the same FastAPI app serves the whole site.
 
 ## Requirements
-- Python 3.14 (Render runs 3.14.4)
+- Python 3.14
 - Node 20 or newer, for engine tests only. There are no npm dependencies and no build step.
 
 ## Run locally
+Run these from the repo root.
+
 bash:
 ```bash
-cd server
-python -m venv .venv
-source .venv/bin/activate        # Windows Git Bash: source .venv/Scripts/activate
-pip install -r requirements.txt
-uvicorn app:app --reload --port 8000
+python -m venv server/.venv
+source server/.venv/bin/activate        # Windows Git Bash: source server/.venv/Scripts/activate
+pip install -r server/requirements.txt
+uvicorn server.app:app --reload --port 8000
 ```
 
 PowerShell:
 ```powershell
-cd server
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app:app --reload --port 8000
+python -m venv server\.venv
+server\.venv\Scripts\Activate.ps1
+pip install -r server\requirements.txt
+uvicorn server.app:app --reload --port 8000
 ```
 
 Open http://localhost:8000. The routes are:
 
 | Path | Serves |
 |------|--------|
-| `/` | `web/index.html` |
-| `/play` | `web/play.html` |
-| `/leaderboard` | `web/leaderboard.html` |
-| `/manual` | `web/manual.html` |
-| `/css/...`, `/js/...` | files under `web/` |
-| `/scenarios/...` | files under `scenarios/` (read-only) |
+| `/` | `public/index.html` |
+| `/play` | `public/play.html` |
+| `/leaderboard` | `public/leaderboard.html` |
+| `/manual` | `public/manual.html` |
+| `/css/...`, `/js/...` | files under `public/` |
+| `/scenarios/...` | files under `public/scenarios/` (read-only) |
 | `/healthz` | `ok` |
+
+Vercel serves the same paths in production: `vercel.json` turns on clean URLs (`/play` serves `play.html`) and sets `Cache-Control: no-cache` everywhere.
+
+Optional: to test the production routing locally (CDN for `public/`, the function for the rest), install the Vercel CLI and run `vercel dev` from the repo root. It's not needed for normal development.
 
 ### Settings (environment variables)
 | Variable | Default | Used for |
 |----------|---------|----------|
-| `DATABASE_URL` | `sqlite:///./options-mm.sqlite` | leaderboard storage (M7) |
-| `ALLOWED_ORIGINS` | empty | comma-separated CORS origins; leave empty when the site and API share one service |
+| `DATABASE_URL` | `sqlite:///./options-mm.sqlite` | leaderboard storage (M7); on Vercel, Neon's pooled connection string |
+| `ALLOWED_ORIGINS` | empty | comma-separated CORS origins; leave empty, since the site and API share one origin |
+| `VERCEL` | unset | set by Vercel; when set, FastAPI stops serving `public/` because the CDN does |
 
 ## Tests
 From the repo root:
@@ -56,16 +61,14 @@ From `server/` with the venv active:
 pytest -q
 ```
 
-## Deploy (Render)
-`render.yaml` defines one free Python web service. Its root directory is `server/`, and it serves both the static site and the API.
+## Deploy (Vercel)
+Vercel reads `vercel.json` (clean URLs, cache headers) and `pyproject.toml` (Python 3.14, runtime dependencies, and the FastAPI entrypoint `server.app:app`). These steps are done by hand:
 
-1. Push this repo to GitHub.
-2. In Render: **New → Blueprint**, pick the repo. Render reads `render.yaml` and creates the `psuquants-options-mm` service.
-3. Wait for the first deploy. Then check `https://psuquants-options-mm.onrender.com/healthz` returns `ok`.
-4. Push a change that touches only `web/` and confirm Render auto-deploys it. The `buildFilter` in `render.yaml` is meant to make that happen, despite `rootDir: server`.
-
-The free plan sleeps after 15 minutes without traffic. The first request after that takes about a minute.
+1. Go to https://vercel.com/new and import the GitHub repo. Leave the root directory as the repo root and accept the detected settings.
+2. In the project's **Settings → Environment Variables**, make sure "Enable access to System Environment Variables" is checked. The app uses `VERCEL` to know it's running on Vercel.
+3. After the first deploy, check that `https://<project>.vercel.app/healthz` returns `ok`, and that `/play` loads the play page (clean URLs) with `cache-control: no-cache`.
+4. Every pull request gets its own preview URL. Pushes to `master` deploy to production.
 
 Later:
-- **M7:** create a Postgres database and set `DATABASE_URL` on the service.
-- **M8:** add the custom domain (SPEC D6) under the service's **Settings → Custom Domains**, and add the DNS record Render shows.
+- **M7:** create a free Neon Postgres project and set `DATABASE_URL` in the Vercel project settings to Neon's **pooled** connection string (the host contains `-pooler`). Don't set it before M7 lands.
+- **M8:** add the custom domain (SPEC D6) under the project's **Settings → Domains**, and add the DNS record Vercel shows in Cloudflare.
