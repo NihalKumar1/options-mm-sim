@@ -105,7 +105,7 @@ m(K)  = ln(K / F) / 0.10                    (moneyness in units of 10% log-money
 ```
 - The curve **floats with the current future F** (sticky-moneyness). When F moves, each strike's vol changes along the skew. That's realistic, and it means the player only has to manage three numbers.
 - Sign convention: with a negative skew, low strikes (OTM puts) carry higher vol. Pressing Skew ▲ makes skew less negative, so OTM puts get cheaper and OTM calls dearer.
-- Player controls (as in the Akuna sim): ATM up/down buttons (`atmTick`, default 0.10 vol pts), Skew up/down (`skewTick`, default 0.10), and Curv up/down (`curvTick`, default 0.05). The tick sizes are editable in a settings panel.
+- Player controls (as in the Akuna sim): ATM up/down buttons (default tick 0.10 vol pts), Skew up/down (default 0.10), and Curv up/down (default 0.05). The scenario's `volTicks: {atm, skew, curv}` sets the starting tick sizes, and the player can edit them in an input next to each pair of buttons. Tick sizes are a UI setting: each up/down press becomes a `bumpVol` action carrying its `deltaPts`.
 - **Slope Greek:** the sensitivity to the skew parameter, `∂price/∂skew` per 1.0 skew point (computed by a numerical bump), summed over the position.
 
 ### 3.6 Player quotes
@@ -115,10 +115,12 @@ bid = roundDown(theo_player − edge, optionTick)
 ask = roundUp  (theo_player + edge, optionTick)
 size = quoteSize
 ```
-- `edge` is set globally, with optional per-strike overrides, and has a minimum of one tick. A vega-scaled edge (`edge = max(minEdge, edgeVegaMult · vega)`) is a stretch goal.
-- `quoteSize` is set globally, with per-strike override. A size of 0 pulls that quote.
-- A "pull all" kill switch zeroes every quote, and a "requote" restores them.
-- Bids are floored at 0. A bid ≤ 0 is shown as "—".
+- `edge` is set globally, with optional per-strike overrides, and has a minimum of one tick: a smaller edge is clamped up to `optionTick`. A vega-scaled edge (`edge = max(minEdge, edgeVegaMult · vega)`) is a stretch goal.
+- `quoteSize` is set globally, with per-strike override. A size of 0 pulls that strike's quotes.
+- A per-strike override (edge, size, or both) applies to both the call and the put at that strike.
+- A "pull all" kill switch (`pulled = true`) zeroes every quote, and a "requote" clears the switch. Requote does not undo per-strike size-0 overrides, so a strike pulled that way stays pulled.
+- A pulled quote has no prices (`bid`/`ask` are `null`) and size 0 on both sides. Its theo and Greeks are still computed and shown.
+- Bids are floored at 0. When `roundDown(theo − edge)` is ≤ 0, the bid is 0 with size 0 (no bid, so nobody can sell to the player at 0), shown as "—". The ask is still quoted.
 
 ### 3.7 Competitor market maker (scripted)
 - The competitor's quotes come from the tape: for each step and some strikes, `{strike, type, bid, bidSize, ask, askSize}`. They're computed from the true theo with a scripted edge, plus "aggressive episodes" where it improves inside the player's typical width.
@@ -168,6 +170,8 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - `scenario.js`: `generateScenario(seed, templates)` → a concrete scenario object (§4.2).
 - `pricing.js`: `DAYS_PER_YEAR` (252), `tYearsFromDays(days)`, `normCdf`/`normPdf`, `black76(type, F, K, tYears, r, volDecimal)` → `{ price, delta, gamma, vegaPerVolPt, thetaPerDay }` (price in points, delta per point of F, gamma per point², vega in points per vol point, theta in points per trading day), `roundToTick(x, tick, mode)` (`"down" | "up" | "nearest"`, nearest breaks half-ticks toward +∞), `toEighths(x)` (nearest eighth, reduced fractions: `"14 7/8"`, `"14 1/2"`, `"3/8"`, `"14"`) and `fromEighths(str)`.
 - `volcurve.js`: `volDecimalAt(curvePts, K, F, volFloorPts = 1.0)` → decimal vol, `bump(curvePts, field, deltaPts)` → new object, `slopePerSkewPt(type, F, K, tYears, r, curvePts)` → points per 1.0 skew point.
+- `state.js`: `initPlayerState(scenario)` → `{ volParams, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`volParams` in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {field, deltaPts}`, `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It throws on malformed actions.
+- `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. M4 adds fills, Greeks and P&L.
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
 - `tape.js`: `buildTape(scenario, seed) → Tape`. It precomputes *everything* that doesn't depend on the player: `F[]`, `trueVol[]`, customer orders by step, competitor quotes by step, and resting combo quotes.
@@ -349,6 +353,7 @@ A field is either a fixed value or a `{min, max}` range that the seed draws from
   "drift": 0,
   "jumps": [ { "step": "waypoint0", "pct": { "min": -0.04, "max": -0.015 } } ],
   "playerStart": { "edge": 0.25, "quoteSize": 20 },
+  "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
   "flow": { "...": "see 9.2" },
   "competitor": { "baseEdge": 0.35, "size": 10, "aggressiveEpisodes": 1 },
   "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40] },
@@ -424,6 +429,13 @@ Same structure with every range replaced by a number, plus `seed`, `templateId`,
 ### Settled (hosting move, after M1)
 - D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
 - D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
+
+### Settled (M2)
+- The M2 board fixture is `public/scenarios/fixtures/board-test.json`: F0 370, 31 strikes 220–520 by 10 (centered on F0), 60 trading days, r 5%, opening vol 21 / −3 / 0.8, edge 0.25, size 20. It has `seed: null`, `templateId: "BOARD_TEST"`, `engineVersion: 1`.
+- Scenarios carry `volTicks: {atm, skew, curv}` (§3.5, §9.1).
+- Per-strike overrides cover both sides of a strike. `pulled` is a global kill switch, and Requote leaves size-0 overrides in place. A bid that rounds to ≤ 0 is 0 with size 0. An edge below one tick is clamped to one tick (§3.6).
+- The board shows per-contract Greeks in points (Δ, Γ, Vega per vol pt, Θ per day) and vol in vol points. The left panel uses §3.11's dollar units.
+- `quoteBoard` takes `optionTick` as its last argument, and its fields carry units in their names (§4.1).
 
 ### Settled (M1)
 - D4: 252 trading days per year. `T = days/252`, theta per trading day, GBM `Δt = daysPerStep/252`.
