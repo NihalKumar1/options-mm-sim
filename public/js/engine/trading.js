@@ -30,8 +30,8 @@ export function fillEvent({ step, source, orderId = null, label, trade, legTheos
   return { type: "fill", step, source, orderId, label, playerSide: trade.playerSide, qty: trade.qty, price, theo, edgeDollars, legs };
 }
 
-function marketTradeEvent({ step, orderId = null, label, aggressor, aggressorSide, counterparty, qty, price }) {
-  return { type: "marketTrade", step, orderId, label, aggressor, aggressorSide, counterparty, qty, price };
+function marketTradeEvent({ step, orderId = null, label, kind, aggressor, aggressorSide, counterparty, qty, price }) {
+  return { type: "marketTrade", step, orderId, label, kind, aggressor, aggressorSide, counterparty, qty, price };
 }
 
 function rejected(ctx, step, action, reason) {
@@ -57,7 +57,7 @@ function hitCompetitor(ctx, action, step) {
   };
   const events = [
     fillEvent({ step, source: "hitCompetitor", label, trade, legTheos: [playerTheo(ctx, strike, type)], multiplier }),
-    marketTradeEvent({ step, label, aggressor: "player", aggressorSide: side, counterparty: "competitor", qty, price }),
+    marketTradeEvent({ step, label, kind: "option", aggressor: "player", aggressorSide: side, counterparty: "competitor", qty, price }),
   ];
   return { ctx: next, events };
 }
@@ -92,9 +92,64 @@ function flattenDelta(ctx, action, step) {
   return tradeFutures(ctx, qty > 0 ? "buy" : "sell", Math.abs(qty), step, "flattenDelta");
 }
 
+export function liveCombos(ctx) {
+  const { tape, step, comboUsed, scenario } = ctx;
+  const maxTtlSteps = scenario.restingCombos.ttlSteps[1];
+  const live = [];
+  for (let posted = Math.max(0, step - maxTtlSteps + 1); posted <= step; posted++) {
+    for (const combo of tape.restingCombos.get(posted) ?? []) {
+      const lastStep = posted + combo.ttlSteps - 1;
+      const size = combo.size - (comboUsed[combo.id] ?? 0);
+      if (lastStep < step || size <= 0) continue;
+      live.push({ id: combo.id, spread: combo.spread, bid: combo.bid, ask: combo.ask, size, postedStep: posted, stepsLeft: lastStep - step + 1 });
+    }
+  }
+  return live;
+}
+
+export function recentSpreadOrders(tape, step, lookbackSteps) {
+  const orders = [];
+  for (let s = Math.max(1, step - lookbackSteps + 1); s <= step; s++) {
+    for (const order of tape.orders.get(s) ?? []) {
+      if (order.kind === "spread") orders.push(order);
+    }
+  }
+  return orders;
+}
+
+function comboLegs(ctx, legs, price) {
+  const theos = legs.map((leg) => playerTheo(ctx, leg.strike, leg.type));
+  const others = legs.slice(1).reduce((sum, leg, i) => sum + leg.ratio * theos[i + 1], 0);
+  const prices = [(price - others) / legs[0].ratio, ...theos.slice(1)];
+  return { theos, legs: legs.map((leg, i) => ({ type: leg.type, strike: leg.strike, ratio: leg.ratio, price: prices[i] })) };
+}
+
+function tradeCombo(ctx, action, step) {
+  const { comboId, side, qty } = action.payload;
+  const combo = liveCombos(ctx).find((c) => c.id === comboId);
+  if (!combo) return rejected(ctx, step, action, "That combo quote is no longer live");
+  const multiplier = ctx.scenario.options.multiplier;
+  const filled = Math.min(qty, combo.size);
+  const price = side === "buy" ? combo.ask : combo.bid;
+  const { theos, legs } = comboLegs(ctx, combo.spread.legs, price);
+  const trade = { playerSide: side, qty: filled, legs };
+  const label = combo.spread.label;
+  const next = {
+    ...ctx,
+    positions: applyFill(ctx.positions, trade, multiplier),
+    comboUsed: { ...ctx.comboUsed, [comboId]: (ctx.comboUsed[comboId] ?? 0) + filled },
+  };
+  const events = [
+    { ...fillEvent({ step, source: "tradeCombo", label, trade, legTheos: theos, multiplier }), price, comboId },
+    { ...marketTradeEvent({ step, label, kind: "spread", aggressor: "player", aggressorSide: side, counterparty: "resting", qty: filled, price }), comboId },
+  ];
+  return { ctx: next, events };
+}
+
 export function applyTradeAction(ctx, action, step) {
   switch (action.type) {
     case "hitCompetitor": return hitCompetitor(ctx, action, step);
+    case "tradeCombo": return tradeCombo(ctx, action, step);
     case "tradeFutures": return tradeFutures(ctx, action.payload.side, action.payload.qty, step, "futures");
     case "flattenDelta": return flattenDelta(ctx, action, step);
     default: throw new Error(`applyTradeAction: unknown trade action ${action.type}`);
@@ -132,6 +187,7 @@ export function matchOrders(ctx, rows, orders, step) {
         step,
         orderId: order.id,
         label: order.label,
+        kind: order.kind,
         aggressor: "customer",
         aggressorSide: fill.customerSide,
         counterparty: fill.counterparty,

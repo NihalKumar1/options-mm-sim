@@ -3,7 +3,7 @@ import { volDecimalAt, bump, slopePerSkewPt } from "./volcurve.js";
 
 const TYPES = ["call", "put"];
 const SIDES = ["buy", "sell"];
-const TRADE_ACTIONS = ["hitCompetitor", "tradeFutures", "flattenDelta"];
+const TRADE_ACTIONS = ["hitCompetitor", "tradeFutures", "flattenDelta", "tradeCombo"];
 
 export function isTradeAction(type) {
   return TRADE_ACTIONS.includes(type);
@@ -134,6 +134,11 @@ export function applyAction(playerState, action, optionTick) {
       requirePositiveSize("tradeFutures: qty", payload.qty);
       return playerState;
     case "flattenDelta":
+      return playerState;
+    case "tradeCombo":
+      requirePositiveSize("tradeCombo: comboId", payload.comboId);
+      requireOneOf("tradeCombo: side", payload.side, SIDES);
+      requirePositiveSize("tradeCombo: qty", payload.qty);
       return playerState;
     default:
       throw new Error(`applyAction: unknown action type ${action?.type}`);

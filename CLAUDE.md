@@ -57,7 +57,7 @@ cd server && pytest -q         # server
 - [x] M2 Static option board
 - [x] M3 Seeds, scenarios, tape & clock
 - [x] M4 Trading engine (spec changes: SPEC §3.9 details, §3.10 hit size / futures price / flatten, §3.11 unit-named Greek keys and edge captured, §4.1 matching / positions / trading / engine, §7, "Settled (M4)")
-- [ ] M5 Combos & spread ticket
+- [x] M5 Combos & spread ticket (spec changes: SPEC §3.10 resting combo TTL / `tradeCombo` / leg prices, §4.1 `spreads.js`, `liveCombos`, `recentSpreadOrders`, `comboUsed`, event `source`/`counterparty`/`kind`, §6 click-to-build, combo panel, ticket and saved spreads, §7 `ui/saved.js`, "Settled (M5)")
 - [ ] M6 Game Over & scoring
 - [ ] M7 Leaderboard
 - [ ] M8 Scenario library, polish, launch

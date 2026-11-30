@@ -59,7 +59,6 @@
 
 .panel h2 + h2, .panel * + h2 { margin-top: 14px; }
 
-.slot p { font-size: 12px; }
 
 .risk-list {
   display: grid;
@@ -254,3 +253,61 @@ button.danger { background: #8a2b2b; }
 .popover-error { color: var(--red); }
 .popover .button-row { margin: 0; }
 .popover button { padding: 6px 10px; }
+
+.board td.col-theo { cursor: pointer; }
+.board td.col-theo:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+.board td.col-theo.picked { background: var(--royal); color: var(--text); box-shadow: inset 0 0 0 2px #ffffff; }
+
+.combo-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.combo-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.combo-head h2 { margin: 0 auto 0 0; }
+.combo-toggle { font-size: 11px; color: var(--muted); cursor: pointer; }
+
+.combos { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+.combos th { color: var(--muted); font: 600 11px var(--sans); text-align: right; padding: 2px 4px; cursor: help; }
+.combos td { text-align: right; padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.combos th:first-child, .combos td.c-label { text-align: left; }
+.combos td.c-label { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.combos tbody tr { cursor: pointer; }
+.combos tbody tr:hover td { background: rgba(255, 255, 255, 0.06); }
+.combos tr.selected td { box-shadow: inset 0 1px 0 var(--muted), inset 0 -1px 0 var(--muted); }
+.combos tr.customer td { color: var(--steel); }
+.combos td.c-theo { color: var(--text); font-weight: 600; }
+.combos td.c-bid { color: var(--bid); }
+.combos td.c-ask { color: var(--offer); }
+.combos td.c-delta, .combos td.c-vega { color: var(--steel); }
+.combos td.c-ttl { color: var(--muted); }
+.combos tbody tr td.alert-red { background: #c0392b; color: #ffffff; font-weight: 700; }
+.combos tbody tr td.alert-blue { background: #2f6fe0; color: #ffffff; font-weight: 700; }
+@keyframes combo-flash { from { background: rgba(255, 255, 255, 0.45); } }
+.combos tr.alert-flash td { animation: combo-flash 0.8s ease-out; }
+
+.ticket-legs { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 6px; }
+.ticket-legs th { color: var(--muted); font: 600 11px var(--sans); text-align: left; padding: 2px; }
+.ticket-legs td { padding: 2px; }
+.ticket-legs select, .ticket-ratio, .ticket-qty {
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--navy);
+  color: var(--text);
+  font: 12px var(--mono);
+}
+.panel input.ticket-ratio { width: 56px; }
+.panel input.ticket-qty { width: 60px; }
+.ticket-remove { padding: 2px 8px; font-size: 11px; }
+.ticket-summary { font-size: 12px; margin-bottom: 8px; min-height: 1.5em; }
+.ticket-summary.ticket-error { color: var(--red); }
+.ticket-row { margin-bottom: 6px; }
+.ticket-row button { padding: 5px 10px; }
+.ticket-row button.buy { color: var(--offer); }
+.ticket-row button.sell { color: var(--bid); }
+.ticket-row button.active { box-shadow: inset 0 0 0 2px currentColor; font-weight: 700; }
+.ticket-row button:disabled { opacity: 0.4; cursor: default; filter: none; }
+.ticket-label { font-size: 12px; color: var(--muted); }
+.ticket-price { font-size: 13px; }
+.ticket-hint { font-size: 11px; margin-bottom: 6px; }
+.saved-spreads { display: flex; flex-wrap: wrap; gap: 4px; }
+.saved-btn { padding: 3px 8px; font: 11px var(--mono); }
+
+.ticker tr.spread td.label { font-style: italic; }

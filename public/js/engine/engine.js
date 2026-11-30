@@ -28,6 +28,7 @@ export function initState(scenario, tape) {
     player: initPlayerState(scenario),
     positions: emptyPositions(),
     competitorQuotes: competitorQuotesAt(tape, 0),
+    comboUsed: {},
     greeks: zeroGreeks(),
     pnlDollars: 0,
   };
@@ -96,5 +97,6 @@ export function stateHash(state) {
     player: state.player,
     positions: state.positions,
     competitorQuotes: state.competitorQuotes,
+    comboUsed: state.comboUsed,
   });
 }

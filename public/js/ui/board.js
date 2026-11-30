@@ -58,7 +58,7 @@ function buildHead(thead) {
   thead.append(groups, labels);
 }
 
-function sideCells(tr, columns, type, onCompetitorClick) {
+function sideCells(tr, columns, type, strike, { onCompetitorClick, onTheoClick }) {
   const cells = {};
   const targets = { bid: null, ask: null };
   for (const column of columns) {
@@ -69,24 +69,28 @@ function sideCells(tr, columns, type, onCompetitorClick) {
         if (targets[group]) onCompetitorClick(targets[group]);
       });
     }
+    if (column.kind === "theo") {
+      td.title = "Click to add this option to the spread ticket";
+      td.addEventListener("click", () => onTheoClick({ strike, type }));
+    }
     tr.append(td);
     cells[column.key] = td;
   }
   return { cells, targets };
 }
 
-export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick }) {
+export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick, onTheoClick }) {
   tableEl.replaceChildren();
   const thead = el("thead");
   buildHead(thead);
   const tbody = el("tbody");
   const rows = strikes.map((strike) => {
     const tr = el("tr");
-    const call = sideCells(tr, CALL_COLUMNS, "call", onCompetitorClick);
+    const call = sideCells(tr, CALL_COLUMNS, "call", strike, { onCompetitorClick, onTheoClick });
     const strikeCell = el("td", "col-strike", String(strike));
     const tposCell = el("td", "col-tpos");
     tr.append(strikeCell, tposCell);
-    const put = sideCells(tr, PUT_COLUMNS, "put", onCompetitorClick);
+    const put = sideCells(tr, PUT_COLUMNS, "put", strike, { onCompetitorClick, onTheoClick });
     strikeCell.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       onStrikeMenu(strike, event.clientX, event.clientY);
@@ -180,12 +184,18 @@ function overrideTitle(strike, playerState) {
   return parts.length ? `Override: ${parts.join(", ")}. ${base}` : base;
 }
 
-export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState, competitorBook }) {
+function isPicked(picked, strike, type) {
+  return picked.some((cell) => cell.strike === strike && cell.type === type);
+}
+
+export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState, competitorBook, picked = [] }) {
   board.rows.forEach((view, i) => {
     const row = quoteRows[i];
     const K = view.strike;
     updateSide(view.call, CALL_COLUMNS, row.call, priceMode, bookQuote(competitorBook, K, "call"), K, "call");
     updateSide(view.put, PUT_COLUMNS, row.put, priceMode, bookQuote(competitorBook, K, "put"), K, "put");
+    view.call.cells.theo.classList.toggle("picked", isPicked(picked, K, "call"));
+    view.put.cells.theo.classList.toggle("picked", isPicked(picked, K, "put"));
     view.tr.classList.toggle("atm", view.strike === atmStrike);
     const overridden = playerState.edgeOverrides[view.strike] !== undefined || playerState.sizeOverrides[view.strike] !== undefined;
     view.strikeCell.classList.toggle("overridden", overridden);
@@ -205,6 +215,7 @@ function flash(cell, className) {
 export function flashFills(board, fills) {
   const byStrike = new Map(board.rows.map((view) => [view.strike, view]));
   for (const fill of fills) {
+    if (fill.source === "tradeCombo") continue;
     for (const leg of fill.legs) {
       const view = byStrike.get(leg.strike);
       if (!view || (leg.type !== "call" && leg.type !== "put")) continue;
