@@ -22,7 +22,7 @@ export function formatClock(ms) {
   return `${minutes}:${seconds}`;
 }
 
-export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, onReset }) {
+export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, onReset, onResults }) {
   const { numSteps } = scenario.time;
   const futuresTick = scenario.underlying.futuresTick;
   root.replaceChildren();
@@ -41,16 +41,20 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, o
   const startBtn = el("button", "primary", "Start");
   const pauseBtn = el("button", "", "Pause");
   const resetBtn = el("button", "", "Reset");
-  for (const btn of [startBtn, pauseBtn, resetBtn]) btn.type = "button";
+  const resultsBtn = el("button", "primary", "Results");
+  resultsBtn.hidden = true;
+  for (const btn of [startBtn, pauseBtn, resetBtn, resultsBtn]) btn.type = "button";
+  resultsBtn.title = "Show the Game Over results again";
   startBtn.title = "Start or resume the clock";
   pauseBtn.title = "Pause the clock (Space)";
   resetBtn.title = "Restart this seed from the beginning";
   startBtn.addEventListener("click", onStart);
   pauseBtn.addEventListener("click", onPause);
   resetBtn.addEventListener("click", onReset);
+  resultsBtn.addEventListener("click", onResults);
   const status = el("span", "hud-status");
   const buttons = el("span", "hud-buttons");
-  buttons.append(startBtn, pauseBtn, resetBtn, status);
+  buttons.append(resultsBtn, startBtn, pauseBtn, resetBtn, status);
 
   root.append(seedItem.wrap, stepItem.wrap, clockItem.wrap, fItem.wrap, dteItem.wrap, rItem.wrap, buttons);
 
@@ -69,6 +73,7 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, o
     startBtn.disabled = running || finished;
     startBtn.textContent = step > 0 && !finished ? "Resume" : "Start";
     pauseBtn.disabled = !running;
+    resultsBtn.hidden = !finished;
     status.textContent = finished ? "Finished" : running ? "Running" : step === 0 ? "Ready" : "Paused";
     status.classList.toggle("finished", finished);
   }

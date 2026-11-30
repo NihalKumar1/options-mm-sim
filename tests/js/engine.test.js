@@ -5,6 +5,7 @@ import { buildTape } from "../../public/js/engine/tape.js";
 import { initState, step, stateHash, isFinished, applyPlayerActions } from "../../public/js/engine/engine.js";
 import { initPlayerState } from "../../public/js/engine/state.js";
 import { tYearsFromDays } from "../../public/js/engine/pricing.js";
+import { finalScore } from "../../public/js/engine/scoring.js";
 import { loadTemplates } from "./helpers.js";
 
 const templates = loadTemplates();
@@ -124,6 +125,25 @@ test("the game finishes at numSteps and stepping past it throws", () => {
   assert.equal(state.step, scenario.time.numSteps);
   assert.ok(isFinished(state));
   assert.throws(() => step(state), /game is over/);
+});
+
+test("sitting over the delta limit for 30 steps counts exactly 30 breach steps", () => {
+  const { deltaLimit, deltaPenaltyPerStep } = scenario.risk;
+  const qty = deltaLimit + 10;
+  const script = {
+    1: [{ type: "pullAll" }],
+    10: [{ type: "tradeFutures", payload: { side: "buy", qty } }],
+    40: [{ type: "tradeFutures", payload: { side: "sell", qty } }],
+  };
+  let state = initState(scenario, tape);
+  while (!isFinished(state)) {
+    assert.equal(state.gameOver, false);
+    state = step(state, script[state.step + 1] ?? []).state;
+    if (state.step === 39) assert.equal(state.breaches.deltaBreachSteps, 30);
+  }
+  assert.equal(state.gameOver, true);
+  assert.deepEqual(state.breaches, { deltaBreachSteps: 30, vegaBreachSteps: 0 });
+  assert.equal(finalScore(state, tape, scenario).penaltyDelta, 30 * deltaPenaltyPerStep);
 });
 
 test("a malformed action throws", () => {

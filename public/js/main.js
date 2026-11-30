@@ -74,6 +74,7 @@ async function boot() {
       ticket: document.getElementById("ticket"),
       smile: document.getElementById("smile"),
       history: document.getElementById("history"),
+      gameover: document.getElementById("gameover"),
     },
   });
 }

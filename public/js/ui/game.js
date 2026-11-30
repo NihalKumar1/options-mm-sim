@@ -16,12 +16,16 @@ import { createComboPanel } from "./combos.js";
 import { createTicket } from "./ticket.js";
 import { liveCombos, recentSpreadOrders } from "../engine/trading.js";
 import { drawSmile, drawHistory } from "./charts.js";
+import { createGameOver } from "./gameover.js";
+import { finalScore } from "../engine/scoring.js";
+import { randomSeed, playUrl } from "./seedpick.js";
 
 export const MS_PER_STEP = 1000;
 const CUSTOMER_SPREAD_LOOKBACK_STEPS = 10;
+const SMILE_COLOR = "--link";
 
 function emptyHistory() {
-  return { F: [], atmPts: [] };
+  return { F: [], atmPts: [], pnlDollars: [] };
 }
 
 function eventsOfType(events, ...types) {
@@ -46,6 +50,7 @@ export function createGame({ seed, scenario, tape, elements }) {
   function record() {
     history.F.push(state.F);
     history.atmPts.push(state.player.volParams.atm);
+    history.pnlDollars.push(state.pnlDollars);
   }
 
   function dispatch(action) {
@@ -84,7 +89,29 @@ export function createGame({ seed, scenario, tape, elements }) {
       render();
     },
   });
-  const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onPause: pause, onReset: reset });
+  const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onPause: pause, onReset: reset, onResults: () => gameOver.reopen() });
+  const gameOver = createGameOver(elements.gameover, {
+    seed,
+    msPerStep: MS_PER_STEP,
+    onPlayAgain: () => reset(),
+    onNewSeed: () => {
+      window.location.href = playUrl(randomSeed());
+    },
+  });
+
+  function showResults() {
+    gameOver.show({
+      scenario,
+      score: finalScore(state, tape, scenario),
+      playerVol: state.player.volParams,
+      trueEnd: tape.trueVol[numSteps],
+      trueAtmPath: tape.trueVol.map((curvePts) => curvePts.atm),
+      F: tape.F[numSteps],
+      strikes: state.strikes,
+      history,
+      numSteps,
+    });
+  }
 
   function render() {
     const player = previewPlayer();
@@ -103,9 +130,9 @@ export function createGame({ seed, scenario, tape, elements }) {
     ticket.update({ rows, combos, priceMode, finished: isFinished(state) });
     const greeks = aggregateGreeks(state.positions, rows, state.F, multiplier);
     const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
-    riskPanel.update({ ...greeks, pnlDollars }, state.positions);
+    riskPanel.update({ ...greeks, pnlDollars }, state.positions, { breaches: state.breaches, limits: scenario.risk });
     futuresBox.update({ F: state.F, futuresPosition: state.positions.futures, deltaContracts: greeks.deltaContracts });
-    drawSmile(elements.smile, { strikes: state.strikes, volPts: rows.map((row) => row.call.volPts), F: state.F });
+    drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F });
     drawHistory(elements.history, { ...history, numSteps });
     controls.update(player, { queued: queue.size() });
     hud.update({ step: state.step, F: state.F, prevF, daysToExpiry: state.daysToExpiry, running: timer !== null, finished: isFinished(state) });
@@ -127,6 +154,7 @@ export function createGame({ seed, scenario, tape, elements }) {
     if (isFinished(state)) stopTimer();
     render();
     flashFills(board, fills);
+    if (state.gameOver) showResults();
   }
 
   function stopTimer() {
@@ -148,6 +176,7 @@ export function createGame({ seed, scenario, tape, elements }) {
   function reset() {
     stopTimer();
     queue.clear();
+    gameOver.clear();
     state = initState(scenario, tape);
     prevF = null;
     history = emptyHistory();

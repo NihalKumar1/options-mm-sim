@@ -206,12 +206,13 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
 - `tape.js`: `buildTape(scenario, seed)` → `{ F, trueVol, orders: Map<step, Order[]>, competitorQuotes: Map<step, Quote[]>, restingCombos: Map<step, Combo[]> }`. It precomputes *everything* that doesn't depend on the player, using `createRng("tape:" + seed)` with forks `futures`, `trueVol`, `flow`, `competitor` and `combos`. `F` and `trueVol` have `numSteps + 1` raw-float entries. It also exports `buildFuturesPath(scenario, rng)` and `tapeHash(tape)`. In the GBM, the move from step s to s+1 uses the realized-vol regime in force at s, and a jump at step j multiplies `F[j]` by `1 + pct`.
-- `engine.js`: `initState(scenario, tape)` → `{ scenario, tape, strikes, step, F, daysToExpiry, tYears, player }`. State also holds `positions`, `competitorQuotes` (the current step's, after depletion), `comboUsed` (resting combo id → qty the player has traded), `greeks` and `pnlDollars`. `step(state, actions)` → `{ state, events }`:
+- `engine.js`: `initState(scenario, tape)` → `{ scenario, tape, strikes, step, F, daysToExpiry, tYears, player }`. State also holds `positions`, `competitorQuotes` (the current step's, after depletion), `comboUsed` (resting combo id → qty the player has traded), `greeks`, `pnlDollars`, `breaches` (`{deltaBreachSteps, vegaBreachSteps}`), `tally` (`{fills, volume, futuresVolume, edgeDollars}`) and `gameOver`. `step(state, actions)` → `{ state, events }`:
   1. Applies the actions in queue order against the market the player saw (F[s], the step-s competitor quotes).
   2. Advances the clock to s+1 and reprices the player's quotes.
   3. Switches to the step s+1 competitor quotes.
   4. Matches the step s+1 orders in tape order.
   5. Recomputes the Greeks and P&L at the player's own theo.
+  6. Checks the limits once with those Greeks (`updateBreaches`), adds the step's fills to `tally`, and sets `gameOver` once the clock reaches `numSteps`.
 
   Events, all stamped with step s+1:
   - `fill`: a player trade, with `source` = `customer` | `hitCompetitor` | `futures` | `flattenDelta` | `tradeCombo`, `playerSide`, `qty`, `price`, `theo`, `edgeDollars`, `legs` and `label` (plus `comboId` for `tradeCombo`).
@@ -219,8 +220,8 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
   - `noTrade`: an order nobody filled.
   - `actionRejected`: an action that couldn't trade.
 
-  `step` throws once the game is over. `boardRows(state, player?)` gives the quote board at the state's F and T. Also `isFinished(state)`, `applyPlayerActions(player, actions, optionTick)` and `stateHash(state)` (which includes positions, competitor quotes and `comboUsed`).
-- `scoring.js`: breach-step counting and the final score.
+  `step` throws once the game is over. `boardRows(state, player?)` gives the quote board at the state's F and T. Also `isFinished(state)`, `applyPlayerActions(player, actions, optionTick)` and `stateHash(state)` (which includes positions, competitor quotes, `comboUsed`, `breaches` and `tally`).
+- `scoring.js`: `emptyBreaches()`, `updateBreaches(breachState, greeks, risk)` (+1 per field when `|deltaContracts| > deltaLimit` or `|vegaDollarsPerVolPt| > vegaLimit`; strictly greater, so being exactly at the limit doesn't count), `penaltyDollars(breaches, risk)` → `{ penaltyDelta, penaltyVega, penalty }`, `emptyTally()`, `tallyFills(tally, events)`, `trueMarks(scenario, tape, strikes)` (true theos at `F[N]`, `T(N)`, `trueVol[N]`), and `finalScore(state, tape, scenario)` → `{ pnlOwn, pnlTrue, deltaBreachSteps, vegaBreachSteps, penaltyDelta, penaltyVega, penalty, score, fills, volume, futuresVolume, edgeCaptured }` (§5.1). `finalScore` throws unless `state.step === numSteps`.
 
 ### 4.2 Seeds and scenario generation
 - A **seed** is an integer from **1 to 100**. It's the only thing a player needs to share ("everyone play seed 42").
@@ -262,14 +263,18 @@ score         = pnlTrue − penalty
 - `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the opening implied vol plus seeded noise (§3.3.1).
 - **Penalties count time in breach only**, not how far over the limit you are. Being 1 contract over costs the same per step as being 500 over. Breaches are checked once per step, after that step's fills and actions.
 - The limits and per-step penalties come from the scenario template (ranged by seed if desired), e.g. `deltaLimit: 50` contracts, `vegaLimit: $5,000/vol pt`, `deltaPenaltyPerStep: $100`, `vegaPenaltyPerStep: $100`.
-- The HUD shows live limit bars for |Δ| and |Vega| (amber at 80%, red when breached), each with a running "steps in breach" counter and the penalty so far.
+- **Counts:** `fills` = every player fill (customer, hit, combo, futures). `volume` = option contracts, `qty × Σ|ratio|` over option legs. `futuresVolume` = futures contracts, shown on its own line. `edgeCaptured` = Σ `edgeDollars` over all fills, futures included (§3.11).
+- `pnlOwn` marks the final book at the player's own theo at `F[N]`, `T(N)`.
+- The left Position panel shows live limit bars for |Δ| and |Vega| (amber at 80%, red when breached), each with "breached: X steps · −$Y". The bars use the same preview Greeks as the panel (§3.11); the breach count uses the engine's Greeks after each step.
 - **The Game Over screen shows:**
   - scenario type and description, now revealed;
   - P&L at own theo vs **P&L at the true surface**;
-  - the hidden true vol surface vs the player's final surface (numbers, plus a smile chart overlay), and the true ATM path over the game vs the player's ATM;
+  - the hidden true vol surface vs the player's final surface (a table of Opening / Yours / True for ATM, skew and curv, plus a smile overlay at `F[N]`), and the true ATM path over the game vs the player's ATM;
+  - P&L over time at the player's own theo (recorded each step);
   - "Delta limit breached for X steps (X s) → −$…", and the same for vega;
   - final score, number of fills, volume, edge captured;
   - a name box + [Post score], [Play again (same seed)], [New random seed], and [View leaderboard].
+  - It is an overlay with a × (or Esc) to close it and look at the final board; a [Results] button in the HUD reopens it. [Play again] resets in place to Ready; [New random seed] loads `/play` with a new random seed.
 
 ### 5.2 Leaderboard (super light)
 **One table:**
@@ -494,6 +499,13 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ### Settled (hosting move, after M1)
 - D3: Vercel. `public/` (pages, CSS, JS, `public/scenarios/`) is served from the CDN with clean URLs and `Cache-Control: no-cache` (`vercel.json`). The FastAPI app is one Vercel Function (`pyproject.toml` `[tool.vercel] entrypoint = "server.app:app"`) handling `/api/*` and `/healthz`. Site and API share one origin, so no CORS is needed (`ALLOWED_ORIGINS` exists but is empty). Not Render, because a browser-only game should load instantly instead of waiting on a sleeping free service; the exchange stays on Render because it needs WebSockets.
 - D5: Neon free Postgres via SQLAlchemy, using the pooled `DATABASE_URL` from the Vercel project's environment variables, `NullPool`, and psycopg 3 (added in M7). SQLite locally. Not Render Postgres, because its free databases expire after 30 days.
+
+### Settled (M6)
+- **Scoring** as in §5.1: breaches checked once per step after actions and fills (step 0 isn't checked), strictly over the limit, time in breach only. `pnlTrue` marks options at `trueVol[N]`, futures at `F[N]`. `score = pnlTrue − penalty`.
+- **Counts:** fills include futures; volume counts option contracts by `|ratio|`, with futures volume apart; edge captured includes futures (§5.1).
+- **Limit bars** live in the Position panel and use the preview Greeks (§5.1).
+- **Game Over** is a closable overlay with an Opening / Yours / True vol table, three charts (smile, ATM path, P&L), and a disabled name box + [Post score] and [View leaderboard] until M7.
+- `engineVersion` stays 1: the tape is unchanged and no scores are stored before M7.
 
 ### Settled (M5)
 - **Resting combos:** live at steps `p … p+N−1`. `tradeCombo` fills against the step the player saw (like a hit), up to the remaining size. The remainder persists until the TTL ends (`comboUsed` in state and `stateHash`). Rejection is an `actionRejected` event (§3.10).
