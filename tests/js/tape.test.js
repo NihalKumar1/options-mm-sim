@@ -83,12 +83,34 @@ test("F and trueVol have numSteps + 1 finite entries", () => {
   }
 });
 
-test("true vol ends within trueVolEndNoise of the opening surface, for all 100 seeds and each parameter", () => {
+const OFFSET_KEYS = { atm: "dAtm", skew: "dSkew", curv: "dCurv" };
+
+function heldLevel(scenario, tape) {
+  const waypoints = scenario.trueVolWaypoints;
+  if (waypoints.length === 0) return { step: 0, curvePts: tape.trueVol[0] };
+  const last = waypoints[waypoints.length - 1];
+  const curvePts = {};
+  for (const f of FIELDS) curvePts[f] = scenario.openVol[f] + last[OFFSET_KEYS[f]];
+  return { step: last.step, curvePts };
+}
+
+test("true vol ends exactly at the last waypoint's level (the start level with no waypoints), for all 100 seeds", () => {
   for (const { seed, scenario, tape } of games) {
     const end = tape.trueVol[scenario.time.numSteps];
-    for (const f of FIELDS) {
-      const gap = Math.abs(end[f] - scenario.openVol[f]);
-      assert.ok(gap <= scenario.trueVolEndNoise[f] + 1e-9, `seed ${seed} ${f}: |${end[f]} - ${scenario.openVol[f]}| > ${scenario.trueVolEndNoise[f]}`);
+    const { curvePts } = heldLevel(scenario, tape);
+    for (const f of FIELDS) assert.ok(Math.abs(end[f] - curvePts[f]) < 1e-12, `seed ${seed} ${f}: end ${end[f]} vs held ${curvePts[f]}`);
+  }
+  assert.ok(games.some(({ scenario }) => scenario.trueVolWaypoints.length === 0));
+});
+
+test("after the last waypoint true vol holds flat, moving only by per-step jitter (within 6 sd), for all 100 seeds", () => {
+  for (const { seed, scenario, tape } of games) {
+    const { step, curvePts } = heldLevel(scenario, tape);
+    for (let s = step + 1; s < scenario.time.numSteps; s++) {
+      for (const f of FIELDS) {
+        const gap = Math.abs(tape.trueVol[s][f] - curvePts[f]);
+        assert.ok(gap <= 6 * scenario.trueVolStepNoise[f] + 1e-12, `seed ${seed} step ${s} ${f}: off the held level by ${gap}`);
+      }
     }
   }
 });

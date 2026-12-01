@@ -150,7 +150,7 @@ penalty       = delta breach steps · delta penalty per step
               + vega breach steps  · vega penalty per step
 score         = P&amp;L at true − penalty</pre>
       <ul>
-        <li>The <strong>true theo</strong> is Black-76 at the final F and time, using the hidden true vol surface at the last step. That surface is near the opening surface plus some randomness, not wherever the market wandered in the middle.</li>
+        <li>The <strong>true theo</strong> is Black-76 at the final F and time, using the hidden true vol surface at the last step. That surface is where the scenario left the market: after its last move the hidden vol holds steady to the end, so it is where your curve would be if you had tracked the order flow perfectly.</li>
         <li>A limit is breached on any step where, after that step's trades, |Δ| or |Vega| is <em>strictly</em> above its limit. Only <strong>time in breach</strong> counts: 1 contract over costs the same per step as 500 over.</li>
         <li>Every seed uses a delta limit of 25 contracts ($500 per step over) and a vega limit of $7,000 per vol point ($200 per step over). The limit bars always show the current seed's values.</li>
         <li>The Game Over screen reveals the scenario, compares your final vol with the true one at each of the six points, and shows your P&amp;L at your own theo next to the P&amp;L at the true surface.</li>

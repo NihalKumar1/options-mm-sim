@@ -14,7 +14,6 @@
     { "step": 150, "dAtm": 4, "dSkew": -1, "dCurv": 0 },
     { "step": 240, "dAtm": 1, "dSkew": -0.25, "dCurv": 0 }
   ],
-  "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
   "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
   "realizedVol": [ { "fromStep": 0, "volDecimal": 0.18 }, { "fromStep": 150, "volDecimal": 0.32 } ],
   "driftPerYear": 0,

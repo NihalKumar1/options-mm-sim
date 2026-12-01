@@ -5,7 +5,7 @@ import { validateScenario } from "./validate.js";
 
 export { validateScenario };
 
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 
 const STEP_KEYS = new Set(["step", "fromStep"]);
 const EXEMPT_PATHS = new Set(["flow.sizeDist"]);

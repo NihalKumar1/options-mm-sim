@@ -78,7 +78,7 @@ The true theo of any option at step `s` is Black-76 using `F[s]`, `T(s)`, and `t
 - **Opening surface** `open = {atm, skew, curv}`: the implied vol surface the board opens with. The player's controls start here.
 - **Start:** `trueVol[0] = open + small seeded offset`, drawn uniformly in ±`trueVolStartOffset` for each parameter (e.g. ATM ± up to 0.5 vol pt), so the player is slightly off from step 1.
 - **Middle:** waypoints set by the scenario type, with seeded sizes and timings (e.g. VOLSPIKE: ATM +3 to +6 pts around mid-game, then fades; SKEWSHIFT: skew steepens and partly recovers). The path is linear between waypoints, plus independent per-step seeded jitter `N(0, trueVolStepNoise)` on every step except 0 and `numSteps` (it doesn't accumulate).
-- **End:** `trueVol[numSteps] = open + endNoise`, where `endNoise` for each parameter is a seeded normal draw with standard deviation half the template range, clipped to that range (e.g. ATM ± 1.5 pts, so sd 0.75; skew ± 0.5; curv ± 0.2). So **the surface the game is marked against at Game Over is roughly where implied vol started, plus some randomness**, even when it wandered in the middle.
+- **End:** after the last waypoint the path **holds at that waypoint's level** (plus the per-step jitter), and `trueVol[numSteps]` is exactly that level. With no waypoints (COMPETE) it holds at the start level. So **the surface the game is marked against at Game Over is where the scenario left the market**: where a market maker who tracked the flow perfectly would have their curve, not a fresh random draw.
 
 ### 3.4 Pricing: Black-76
 For a future price F, strike K, time T (years), rate r and vol σ:
@@ -238,12 +238,12 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 
 ### 4.2 Seeds and scenario generation
 - A **seed** is an integer from **1 to 100**. It's the only thing a player needs to share ("everyone play seed 42").
-- **Scenario templates** live in `public/scenarios/templates/*.json` and are listed in a fixed order in `public/scenarios/index.json`: CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE. Each template is a scenario type with a one-line description shown at Game Over. It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
+- **Scenario templates** live in `public/scenarios/templates/*.json` and are listed in a fixed order in `public/scenarios/index.json`: CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE. Each template is a scenario type with a one-line description shown at Game Over. It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, risk limits...).
 - `generateScenario(seed, templates)` uses `rng = createRng("scenario:" + seed)`. It (1) picks a template by weight, then (2) draws every ranged field. The output is a concrete scenario object (shape in §9). `buildTape` then uses a separate stream, `createRng("tape:" + seed)`, with forks per component.
 - Changing templates, `index.json`, or generation logic changes what every seed means. That requires bumping `engineVersion` (§5.2).
 - **Template library (M8):**
   - `CALM`: low realized vol, gentle true-vol drift, mostly noise flow.
-  - `VOLSPIKE`: a flat stretch, then a jump in F at the spike waypoint; true ATM jumps +3 to +6 within a few steps (`waypoint1`), realized vol and order rate rise, then ATM fades back toward the open.
+  - `VOLSPIKE`: a flat stretch, then a jump in F at the spike waypoint; true ATM jumps +3 to +6 within a few steps (`waypoint1`), realized vol and order rate rise, then ATM fades to +0.5 to +2 above the open and holds there to the end.
   - `SKEWSHIFT`: ATM stays put while skew steepens by 1.5–3 points, then partly recovers; wider strike weighting so the wings trade.
   - `TREND`: a steady drift of ±3 to ±5 per year (direction drawn per seed with `choice`, §9.1), about a 4–6% move over the game.
   - `PICKOFF`: 80–90% informed flow with a larger start offset and true-vol swings.
@@ -282,7 +282,7 @@ penalty       = deltaPenaltyPerStep · deltaBreachSteps
               + vegaPenaltyPerStep  · vegaBreachSteps
 score         = pnlTrue − penalty
 ```
-- `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the opening implied vol plus seeded noise (§3.3.1).
+- `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the level of the last waypoint (or the start level with no waypoints), held to the end (§3.3.1).
 - **Penalties count time in breach only**, not how far over the limit you are. Being 1 contract over costs the same per step as being 500 over. Breaches are checked once per step, after that step's fills and actions.
 - The limits and per-step penalties come from the scenario template (ranged by seed if desired). Every M8 template uses `deltaLimit: 25` contracts, `vegaLimit: $7,000/vol pt`, `deltaPenaltyPerStep: $500`, `vegaPenaltyPerStep: $200`.
 - **Counts:** `fills` = every player fill (customer, hit, combo, futures). `volume` = option contracts, `qty × Σ|ratio|` over option legs. `futuresVolume` = futures contracts, shown on its own line. `edgeCaptured` = Σ `edgeDollars` over all fills, futures included (§3.11).
@@ -452,7 +452,6 @@ The full template files live in `public/scenarios/templates/`.
     { "step": { "min": 140, "max": 150 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
     { "step": { "min": 220, "max": 260 }, "dAtm": { "min": 0.5, "max": 2 }, "dSkew": { "min": -0.5, "max": 0 } }
   ],
-  "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
   "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
   "realizedVol": [ { "fromStep": 0, "volDecimal": { "min": 0.14, "max": 0.2 } }, { "fromStep": "waypoint1", "volDecimal": { "min": 0.26, "max": 0.36 } } ],
   "driftPerYear": 0,
@@ -467,7 +466,7 @@ The full template files live in `public/scenarios/templates/`.
 ```
 - Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface (missing ones default to 0).
 - A step written as `"waypointN"` means "the resolved step of waypoint N" (0-based), so the jump and the realized-vol change land when the vol spike does.
-- The end point is always `open + endNoise` (§3.3.1).
+- The end point is always the last waypoint's level, held from that waypoint to `numSteps` (the start level with no waypoints) (§3.3.1). There is no `trueVolEndNoise`.
 - `realizedVol[].volDecimal` and `driftPerYear` are annualized decimals (0.18 = 18%); `jumps[].pct` is a fraction of F.
 - **Strikes:** the strike step is `F0 × strikeStepPct` snapped to the nearest of {1, 2, 2.5, 5, 10, 20, 25, 50, 100}. The strikes are centered on F0 rounded to that step (exact halves round down, matching `atmStrike`), with `(numStrikes − 1)/2` steps on each side. `numStrikes` must be odd, and the lowest strike must be positive.
 
@@ -517,6 +516,11 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ## 12. Open decisions (confirm before the listed milestone)
 
 No open decisions.
+
+### Settled (true vol holds at the last waypoint)
+- **The true end surface** is where the scenario leaves the market: the true path holds at the last waypoint's level (the start level with no waypoints) until `numSteps`, plus the usual non-accumulating jitter, and Game Over marks against that level (§3.3.1, §5.1). The random `open + endNoise` end anchor and `trueVolEndNoise` are gone from the templates, the fixture, validation and this spec. This replaces the v0.2 rule that the surface ends near the opening surface plus seeded noise.
+- **Tuning:** `tools/simulate.mjs` still PASSes (sensible beats do-nothing on 98 seeds and wrong-vol on 99, penalty share 0.071). Sensible-bot medians fell in SKEWSHIFT (+8.8k → −6.8k), VOLSPIKE (−12.3k → −27.0k) and PICKOFF (−0.5k → −6.7k): its lag in following moved vol no longer gets bailed out by a snap back toward the open. The templates are unchanged.
+- `engineVersion` is **4**: the true-vol path changed what every seed produces.
 
 ### Settled (signed bars, skew knob, layout v2)
 - **Limit bars** show the signed Δ and Vega (explicit `+`) against a `±` limit. The fill still uses the magnitude (§5.1).

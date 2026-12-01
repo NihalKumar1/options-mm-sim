@@ -94,7 +94,6 @@ function checkVol(c, s, numSteps) {
   checkVolTriple(c, "openVol", s.openVol, { atm: { gt: 0 } });
   c.number("volTickPts", s.volTickPts, { gt: 0 });
   checkVolTriple(c, "trueVolStartOffset", s.trueVolStartOffset, { all: { gte: 0 } });
-  checkVolTriple(c, "trueVolEndNoise", s.trueVolEndNoise, { all: { gte: 0 } });
   checkVolTriple(c, "trueVolStepNoise", s.trueVolStepNoise, { all: { gte: 0 } });
   const waypoints = c.array("trueVolWaypoints", s.trueVolWaypoints);
   waypoints.forEach((w, i) => {

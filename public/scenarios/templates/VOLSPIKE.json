@@ -23,7 +23,6 @@
     {"step": {"min": 140, "max": 150}, "dAtm": {"min": 3, "max": 6}, "dSkew": {"min": -1.5, "max": -0.5}},
     {"step": {"min": 220, "max": 260}, "dAtm": {"min": 0.5, "max": 2}, "dSkew": {"min": -0.5, "max": 0}}
   ],
-  "trueVolEndNoise": {"atm": 1.5, "skew": 0.5, "curv": 0.2},
   "trueVolStepNoise": {"atm": 0.03, "skew": 0.01, "curv": 0.005},
   "realizedVol": [
     {"fromStep": 0, "volDecimal": {"min": 0.14, "max": 0.2}},
