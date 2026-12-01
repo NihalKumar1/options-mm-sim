@@ -1,7 +1,6 @@
 import { PRICE_EPS } from "./matching.js";
 
 const TYPES = ["call", "put"];
-const MAX_CELLS = 3;
 const GREEK_KEYS = ["delta", "gamma", "vegaPerVolPt", "thetaPerDay"];
 
 function letter(type) {
@@ -125,41 +124,4 @@ export function comboAlert({ bid, ask }, theo) {
     red: isPrice(bid) && bid >= theo - PRICE_EPS,
     blue: isPrice(ask) && ask <= theo + PRICE_EPS,
   };
-}
-
-function sameCell(a, b) {
-  return a.strike === b.strike && a.type === b.type;
-}
-
-export function toggleCell(cells, cell) {
-  if (cells.some((c) => sameCell(c, cell))) return cells.filter((c) => !sameCell(c, cell));
-  if (cells.length >= MAX_CELLS) return [{ strike: cell.strike, type: cell.type }];
-  return [...cells, { strike: cell.strike, type: cell.type }];
-}
-
-function sameTypeStructure(cells) {
-  const type = cells[0].type;
-  const strikes = cells.map((c) => c.strike).sort((a, b) => a - b);
-  if (strikes.length === 2) return type === "call" ? vertical(type, strikes[0], strikes[1]) : vertical(type, strikes[1], strikes[0]);
-  return butterfly(type, strikes[0], strikes[1], strikes[2]);
-}
-
-function plusOneEach(cells) {
-  return custom(cells.map((c) => ({ strike: c.strike, type: c.type, ratio: 1 })));
-}
-
-function mixedPair(cells) {
-  const call = cells.find((c) => c.type === "call");
-  const put = cells.find((c) => c.type === "put");
-  if (call.strike === put.strike) return straddle(call.strike);
-  if (put.strike < call.strike) return strangle(put.strike, call.strike);
-  return plusOneEach(cells);
-}
-
-export function structureFromCells(cells) {
-  if (cells.length === 0) return null;
-  if (cells.length === 1) return single(cells[0].type, cells[0].strike);
-  if (cells.length > MAX_CELLS) throw new Error(`structureFromCells: at most ${MAX_CELLS} cells, got ${cells.length}`);
-  if (cells.every((c) => c.type === cells[0].type)) return sameTypeStructure(cells);
-  return cells.length === 2 ? mixedPair(cells) : plusOneEach(cells);
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateScenario } from "../../public/js/engine/scenario.js";
 import { buildTape } from "../../public/js/engine/tape.js";
 import { initState, step, stateHash, isFinished, boardRows } from "../../public/js/engine/engine.js";
-import { applyTradeAction, liveCombos, recentSpreadOrders } from "../../public/js/engine/trading.js";
+import { applyTradeAction, liveCombos } from "../../public/js/engine/trading.js";
 import { spreadTheo } from "../../public/js/engine/spreads.js";
 import { loadTemplates } from "./helpers.js";
 
@@ -161,13 +161,4 @@ test("replay with tradeCombo: identical hashes, and they differ from a run witho
   const without = play({ 1: [PULL] });
   assert.deepEqual(without.hashes.slice(0, target.postedStep + 1), a.hashes.slice(0, target.postedStep + 1));
   assert.notEqual(without.hashes[target.postedStep + 1], a.hashes[target.postedStep + 1]);
-});
-
-test("recentSpreadOrders returns the spread orders of the last N steps", () => {
-  const recent = recentSpreadOrders(tape, 120, 10);
-  const expected = [];
-  for (let s = 111; s <= 120; s++) expected.push(...(tape.orders.get(s) ?? []).filter((o) => o.kind === "spread"));
-  assert.deepEqual(recent, expected);
-  assert.ok(recent.every((o) => o.step > 110 && o.step <= 120));
-  assert.deepEqual(recentSpreadOrders(tape, 0, 10), []);
 });

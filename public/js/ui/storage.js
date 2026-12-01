@@ -1,5 +1,7 @@
 export const LAST_NAME_KEY = "optmm.lastName";
 export const LAST_SEED_KEY = "optmm.lastSeed";
+export const LAYOUT_KEY = "optmm.layout";
+export const CLICK_SIZES_KEY = "optmm.clickSizes";
 
 export function readStored(key) {
   try {
@@ -15,4 +17,18 @@ export function writeStored(key, value) {
   } catch {
     return;
   }
+}
+
+export function readStoredJson(key) {
+  const text = readStored(key);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredJson(key, value) {
+  writeStored(key, JSON.stringify(value));
 }

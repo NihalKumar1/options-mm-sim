@@ -27,6 +27,7 @@
       <a href="#position">Position &amp; Greeks</a>
       <a href="#matching">Matching rules</a>
       <a href="#trading">Your own trades</a>
+      <a href="#layout">Layout</a>
       <a href="#scoring">Scoring</a>
       <a href="#keys">Keyboard</a>
     </nav>
@@ -35,8 +36,8 @@
       <h2>Quick start</h2>
       <ol>
         <li>Press <strong>Start</strong>. Your bids and offers go live on every strike around your vol curve, and the clock runs to the end (there is no pause).</li>
-        <li>Read the fills: getting <strong>lifted</strong> on your offers means your vol is too low there; getting <strong>hit</strong> on your bids means it's too high. Tick the matching part of the curve with the + / − buttons under the smile.</li>
-        <li>Keys <kbd>1</kbd>–<kbd>6</kbd> raise the six points of the curve (5Δ put to 5Δ call) and <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower them.</li>
+        <li>Read the fills: getting <strong>lifted</strong> on your offers means your vol is too low there; getting <strong>hit</strong> on your bids means it's too high. Tick the matching part of the curve with the ▲ / ▼ buttons under the smile, or move the whole curve with the big ▲ / ▼ on the chart.</li>
+        <li>Keys <kbd>1</kbd>–<kbd>6</kbd> raise the six points of the curve (5Δ put to 5Δ call) and <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower them. <kbd>↑</kbd> / <kbd>↓</kbd> move the whole curve.</li>
         <li>Keep |Δ| and |Vega| inside the limit bars. <kbd>F</kbd> flattens delta with futures. Every step over a limit costs a penalty.</li>
         <li>At Game Over your book is marked at the hidden true vol. Post your score and compare it on that seed's leaderboard.</li>
       </ol>
@@ -55,7 +56,7 @@
 
     <section id="board">
       <h2>Option board</h2>
-      <p>One row per strike: calls on the left, puts on the right. The board shows about 15 strikes around the money and scrolls; it recenters on the ATM row (strike nearest the future, highlighted) when that changes. All prices are per contract in points; one point is worth $100 (the multiplier).</p>
+      <p>One row per strike: calls on the left, puts on the right. The board shows as many strikes around the money as its panel fits and scrolls; it recenters on the ATM row (strike nearest the future, highlighted) when that changes. All prices are per contract in points; one point is worth $100 (the multiplier).</p>
       <table class="manual-table">
         <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
         <tbody>
@@ -64,7 +65,7 @@
           <tr><td>Vol</td><td>Your vol at this strike from your curve, in vol points (21.0 = 21%).</td></tr>
           <tr><td>Δ</td><td>Delta per contract: theo change per 1 point move in the future (calls 0 to 1, puts −1 to 0).</td></tr>
           <tr><td>Bid</td><td>Your bid: theo − edge, rounded <em>down</em> to the 0.05 tick. Customers who sell trade here. Hover for the size.</td></tr>
-          <tr><td>Theo</td><td>Your theoretical value: Black-76 with your vol at that strike. Click up to 3 theo cells to build a spread in the ticket.</td></tr>
+          <tr><td>Theo</td><td>Your theoretical value: Black-76 with your vol at that strike.</td></tr>
           <tr><td>Ask</td><td>Your ask: theo + edge, rounded <em>up</em> to the tick. Customers who buy trade here. Hover for the size.</td></tr>
           <tr><td>STRIKE</td><td>Right-click a strike to override its edge or size (size 0 pulls that strike).</td></tr>
           <tr><td>T Pos</td><td>Your net position at the strike, calls + puts (a call and a put at one strike are the same risk once delta-hedged). Hover for the split.</td></tr>
@@ -72,7 +73,7 @@
         </tbody>
       </table>
       <ul>
-        <li><strong>Lit cells</strong> are your live quotes. A <strong>dimmed, italic</strong> price is the competitor's, shown where it is strictly better than yours (or where you have no quote). Click it to trade against it.</li>
+        <li><strong>Lit cells</strong> are your live quotes. A <strong>dimmed, italic</strong> price is the competitor's, shown where it is strictly better than yours (or where you have no quote). Left-click or right-click it to trade against it (see <a href="#trading">click sizes</a>).</li>
         <li>A bid that would round to 0 shows "—": you don't bid there. Prices can be shown in decimals or eighths (display only).</li>
         <li><strong>Edge</strong> is the half-width of your market (minimum one tick, 0.05). <strong>Size</strong> is the contracts on each side. <strong>Pull all</strong> (<kbd>Esc</kbd>) takes every quote down; <strong>Requote</strong> puts them back.</li>
       </ul>
@@ -84,8 +85,8 @@
       <ul>
         <li>Each point sits at the strike whose delta matches it, using your curve's ATM vol. So the points <strong>float with F</strong>: when the future moves, they move with it.</li>
         <li>Between points the curve is a smooth curve that never overshoots; past the 5Δ points it carries on in a straight line. A press on one point only changes the curve between its two neighbors.</li>
-        <li>The + buttons above the numbers raise a point and the − buttons below lower it. Keys <kbd>1</kbd>–<kbd>6</kbd> raise, <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower. The tick box next to the smile title sets how far one press moves a point.</li>
-        <li>To move the whole curve, press all six. Points 3 and 4 (the 40Δ) set the ATM vol.</li>
+        <li>The ▲ buttons above the numbers raise a point and the ▼ buttons below lower it. Keys <kbd>1</kbd>–<kbd>6</kbd> raise, <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower. The tick box above the smile sets how far one press moves a point.</li>
+        <li>To move the whole curve, use the big ▲ / ▼ on the right of the smile chart, or <kbd>↑</kbd> / <kbd>↓</kbd>. Each press moves all six points by one tick. Points 3 and 4 (the 40Δ) set the ATM vol.</li>
         <li>The curve starts at the opening market. With negative skew, low strikes (OTM puts) carry higher vol.</li>
         <li>Prices are Black-76 on the future: <code>Call = e<sup>−rT</sup>(F·N(d1) − K·N(d2))</code>, <code>d1 = (ln(F/K) + ½σ²T)/(σ√T)</code>, <code>d2 = d1 − σ√T</code>, with T in years of 252 trading days.</li>
       </ul>
@@ -124,11 +125,20 @@
     <section id="trading">
       <h2>Your own trades</h2>
       <ul>
-        <li><strong>Competitor quotes:</strong> click a dimmed competitor price on the board to trade its full displayed size at that price.</li>
+        <li><strong>Click sizes:</strong> the <strong>L-click</strong> and <strong>R-click</strong> boxes in the top bar set how many contracts one left click and one right click trade (defaults 10 and 1, remembered in this browser). A click trades up to that size, or whatever is left if less.</li>
+        <li><strong>Competitor quotes:</strong> left-click or right-click a dimmed competitor price on the board to trade at that price. Clicking a bid sells; clicking an ask buys.</li>
         <li><strong>Futures:</strong> Buy/Sell N contracts at the futures bid/ask (F rounded to the 0.25 tick, ± one tick). <strong>Flatten Δ</strong> (<kbd>F</kbd>) trades the futures that bring your delta nearest zero.</li>
-        <li><strong>Combos:</strong> the combo panel lists resting spread quotes from other traders (with steps left) and recent customer spread orders (info only). A bid at or above your theo turns red; an ask at or below your theo turns blue. Click a resting combo to load it into the ticket and trade it.</li>
-        <li><strong>Spread ticket:</strong> edit legs, see theo, Δ and Vega per spread, and Save structures as quick buttons (last 7 per seed). Only a loaded resting combo can be traded.</li>
+        <li><strong>Combos:</strong> the Combos panel lists resting spread quotes from other traders, with your theo, Δ and Vega per spread and the steps left. Click a combo's <strong>bid to sell</strong> the spread or its <strong>ask to buy</strong> it (left or right click, using your click sizes). A bid at or above your theo turns red; an ask at or below your theo turns blue.</li>
         <li><strong>Edge captured</strong> on a fill (trade list) is how far the price was from your theo, in $: positive is good.</li>
+      </ul>
+    </section>
+
+    <section id="layout">
+      <h2>Arranging the screen</h2>
+      <ul>
+        <li>Every panel has a title bar. <strong>Drag the title bar</strong> to move the panel: drop it above or below another panel, or at the far left or right edge of the screen to start a new column (up to 4 columns). A column you empty disappears.</li>
+        <li><strong>Drag the gaps</strong> between columns or between panels to make them bigger or smaller.</li>
+        <li>Your layout is remembered in this browser. <strong>Reset layout</strong> in the top bar puts everything back.</li>
       </ul>
     </section>
 
@@ -153,6 +163,7 @@ score         = P&amp;L at true − penalty</pre>
         <tbody>
           <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Raise vol point 1–6 (5Δ put … 5Δ call)</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd></td><td>Lower vol point 1–6</td></tr>
+          <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Raise / lower the whole vol curve by one tick</td></tr>
           <tr><td><kbd>F</kbd></td><td>Flatten delta with futures</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Pull all quotes (or close the Game Over screen)</td></tr>
         </tbody>

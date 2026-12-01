@@ -19,7 +19,6 @@ function parseQty(text) {
 export function createFuturesBox(root, { scenario, dispatch }) {
   const { underlying } = scenario;
   root.replaceChildren();
-  const title = el("h2", "", "Futures");
   const market = el("p", "futures-market mono");
   const qtyInput = el("input", "futures-qty");
   qtyInput.type = "number";
@@ -48,7 +47,7 @@ export function createFuturesBox(root, { scenario, dispatch }) {
   const row = el("div", "button-row futures-row");
   row.append(qtyLabel, buy, sell, flatten);
   const position = el("p", "futures-position mono");
-  root.append(title, market, row, position);
+  root.append(market, row, position);
 
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;

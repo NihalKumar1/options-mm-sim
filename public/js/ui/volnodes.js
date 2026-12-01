@@ -3,6 +3,7 @@ import { formatFixed } from "./format.js";
 import { isTyping } from "./controls.js";
 
 const KEY_CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"];
+const SHIFT_KEYS = { ArrowUp: 1, ArrowDown: -1 };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -11,8 +12,8 @@ function el(tag, className, text) {
   return node;
 }
 
-function tickButton(text, label, onClick) {
-  const btn = el("button", "node-btn", text);
+function tickButton(text, label, onClick, className = "node-btn") {
+  const btn = el("button", className, text);
   btn.type = "button";
   btn.setAttribute("aria-label", label);
   btn.addEventListener("click", onClick);
@@ -24,7 +25,16 @@ function nodeTitle(node, i) {
   return `${node.deltaAbs * 100}-delta ${side} point of your vol curve. Keys: ${i + 1} raises, Shift+${i + 1} lowers.`;
 }
 
-export function createVolNodes(root, tickRoot, { scenario, dispatch }) {
+function buildShiftButtons(shiftRoot, shiftAll) {
+  shiftRoot.replaceChildren();
+  const up = tickButton("▲", "Raise the whole vol curve", () => shiftAll(1), "shift-btn shift-up");
+  const down = tickButton("▼", "Lower the whole vol curve", () => shiftAll(-1), "shift-btn shift-down");
+  up.title = "Raise all six points by one tick (Up arrow key)";
+  down.title = "Lower all six points by one tick (Down arrow key)";
+  shiftRoot.append(up, down);
+}
+
+export function createVolNodes({ nodesRoot: root, tickRoot, shiftRoot }, { scenario, dispatch }) {
   let tickPts = scenario.volTickPts;
   root.replaceChildren();
   tickRoot.replaceChildren();
@@ -35,11 +45,13 @@ export function createVolNodes(root, tickRoot, { scenario, dispatch }) {
   const labels = el("div", "node-row node-labels muted");
   const valueCells = [];
   const bump = (node, sign) => dispatch({ type: "bumpVol", payload: { node, deltaPts: sign * tickPts } });
+  const shiftAll = (sign) => dispatch(NODES.map((_, node) => ({ type: "bumpVol", payload: { node, deltaPts: sign * tickPts } })));
+  buildShiftButtons(shiftRoot, shiftAll);
 
   NODES.forEach((node, i) => {
     const title = nodeTitle(node, i);
-    const up = tickButton("+", `${node.label} up`, () => bump(i, 1));
-    const down = tickButton("−", `${node.label} down`, () => bump(i, -1));
+    const up = tickButton("▲", `${node.label} up`, () => bump(i, 1));
+    const down = tickButton("▼", `${node.label} down`, () => bump(i, -1));
     up.title = title;
     down.title = title;
     const value = el("span", "node-value");
@@ -60,13 +72,20 @@ export function createVolNodes(root, tickRoot, { scenario, dispatch }) {
   });
   const tickLabel = el("label", "node-tick-label muted", "Tick ");
   tickLabel.append(tickInput, " vol pts");
-  tickLabel.title = "Vol points per click. Keys 1–6 raise nodes 1–6, Shift+1–6 lower them.";
-  tickRoot.append(el("span", "muted node-keys", "Keys 1–6 / Shift+1–6"), tickLabel);
+  tickLabel.title = "Vol points per click. Keys 1–6 raise nodes 1–6, Shift+1–6 lower them, Up/Down arrows move the whole curve.";
+  const keys = el("span", "muted node-keys", "Keys 1–6 / Shift+1–6 / ↑↓");
+  keys.title = tickLabel.title;
+  tickRoot.append(keys, tickLabel);
 
   root.append(ups, values, downs, labels);
 
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+    if (SHIFT_KEYS[event.key] !== undefined) {
+      event.preventDefault();
+      shiftAll(SHIFT_KEYS[event.key]);
+      return;
+    }
     const node = KEY_CODES.indexOf(event.code);
     if (node < 0) return;
     event.preventDefault();

@@ -18,8 +18,6 @@ const ROWS = [
 
 export function createRiskPanel(root) {
   root.replaceChildren();
-  const title = document.createElement("h2");
-  title.textContent = "Position";
   const list = document.createElement("dl");
   list.className = "risk-list";
   const values = {};
@@ -41,7 +39,7 @@ export function createRiskPanel(root) {
   const limitsWrap = document.createElement("div");
   limitsWrap.className = "limits";
   const bars = LIMITS.map((spec) => createLimitBar(limitsWrap, spec));
-  root.append(title, list, limitsWrap);
+  root.append(list, limitsWrap);
 
   function update(risk, positions, { breaches, limits }) {
     for (const row of ROWS) {

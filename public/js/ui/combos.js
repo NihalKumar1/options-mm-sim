@@ -2,14 +2,14 @@ import { comboAlert, spreadTheo, spreadGreeks } from "../engine/spreads.js";
 import { formatPrice, formatFixed } from "./format.js";
 
 const COLUMNS = [
-  ["Spread", "Click a row to load it into the spread ticket"],
+  ["Spread", "A resting spread quote from another trader"],
   ["Theo", "Your theo for one spread"],
-  ["Bid", "Red when the bid is at or above your theo"],
-  ["Ask", "Blue when the ask is at or below your theo"],
+  ["Bid", "Left-click or right-click to sell the spread at this bid (your click sizes). Red when the bid is at or above your theo"],
+  ["Ask", "Left-click or right-click to buy the spread at this ask (your click sizes). Blue when the ask is at or below your theo"],
   ["Size", "Contracts (spreads) available"],
   ["Δ", "Delta per spread, in contracts"],
   ["Vega", "Vega per spread: points per vol point"],
-  ["TTL", "Steps left on a resting quote; 'cust' marks a recent customer order"],
+  ["TTL", "Steps left before the quote expires"],
 ];
 
 const BEEP_HZ = 880;
@@ -33,30 +33,28 @@ function toggle(label, checked, title) {
   return { wrap, input };
 }
 
-function entriesFrom(combos, customerOrders) {
-  const resting = combos.map((combo) => ({
-    key: `combo:${combo.id}`, spread: combo.spread, bid: combo.bid, ask: combo.ask, size: combo.size, ttl: String(combo.stepsLeft), combo,
-  }));
-  const customer = [...customerOrders].reverse().map((order) => ({
-    key: `order:${order.id}`,
-    spread: { legs: order.legs, label: order.label },
-    bid: order.side === "buy" ? order.limit : null,
-    ask: order.side === "sell" ? order.limit : null,
-    size: order.size,
-    ttl: "cust",
-    order,
-  }));
-  return [...resting, ...customer];
+function entriesFrom(combos) {
+  return combos.map((combo) => ({ key: `combo:${combo.id}`, spread: combo.spread, bid: combo.bid, ask: combo.ask, size: combo.size, ttl: String(combo.stepsLeft), combo }));
 }
 
-function buildRow(entry, onSelect) {
-  const tr = el("tr", entry.combo ? "resting" : "customer");
+function tradable(cell, side, tr, onTrade) {
+  cell.classList.add("tradable");
+  cell.addEventListener("click", () => onTrade({ comboId: tr.entry.combo.id, side }, "left"));
+  cell.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    onTrade({ comboId: tr.entry.combo.id, side }, "right");
+  });
+}
+
+function buildRow(onTrade) {
+  const tr = el("tr", "resting");
   const cells = {};
   for (const name of ["label", "theo", "bid", "ask", "size", "delta", "vega", "ttl"]) {
     cells[name] = el("td", `c-${name}`);
     tr.append(cells[name]);
   }
-  tr.addEventListener("click", () => onSelect(tr.entry));
+  tradable(cells.bid, "sell", tr, onTrade);
+  tradable(cells.ask, "buy", tr, onTrade);
   tr.addEventListener("animationend", () => tr.classList.remove("alert-flash"));
   return { tr, cells };
 }
@@ -71,13 +69,12 @@ function restartAnimation(node, className) {
   node.classList.add(className);
 }
 
-export function createComboPanel(root, { onSelect }) {
+export function createComboPanel(root, { onTrade }) {
   root.replaceChildren();
   const head = el("div", "combo-head");
-  const title = el("h2", "", "Combos");
   const flash = toggle("Flash", true, "Flash a row when its market crosses your theo");
   const sound = toggle("Sound", false, "Beep when a market crosses your theo");
-  head.append(title, flash.wrap, sound.wrap);
+  head.append(flash.wrap, sound.wrap);
   const table = el("table", "combos mono");
   const thead = el("thead");
   const headRow = el("tr");
@@ -89,7 +86,7 @@ export function createComboPanel(root, { onSelect }) {
   thead.append(headRow);
   const tbody = el("tbody");
   table.append(thead, tbody);
-  const empty = el("p", "muted list-empty", "No resting combos or customer spreads right now.");
+  const empty = el("p", "muted list-empty", "No resting combos right now.");
   root.append(head, table, empty);
 
   const views = new Map();
@@ -110,30 +107,31 @@ export function createComboPanel(root, { onSelect }) {
     }
   }
 
-  function updateRow(view, entry, rows, priceMode, selectedKey) {
+  function updateRow(view, entry, rows, priceMode) {
     const theo = spreadTheo(entry.spread, rows);
     const greeks = spreadGreeks(entry.spread, rows);
     const alert = comboAlert(entry, theo);
     const { cells, tr } = view;
     setText(cells.label, entry.spread.label);
-    cells.label.title = entry.order ? `Customer ${entry.order.side} order, limit ${formatFixed(entry.order.limit, 2)}` : `Resting quote #${entry.combo.id}`;
+    cells.label.title = `Resting quote #${entry.combo.id}`;
     setText(cells.theo, formatPrice(theo, priceMode));
-    setText(cells.bid, entry.bid === null ? "" : formatPrice(entry.bid, priceMode));
-    setText(cells.ask, entry.ask === null ? "" : formatPrice(entry.ask, priceMode));
+    setText(cells.bid, formatPrice(entry.bid, priceMode));
+    setText(cells.ask, formatPrice(entry.ask, priceMode));
+    cells.bid.title = `Sell up to your click size at ${formatPrice(entry.bid, priceMode)} (${entry.size} left). Left-click or right-click.`;
+    cells.ask.title = `Buy up to your click size at ${formatPrice(entry.ask, priceMode)} (${entry.size} left). Left-click or right-click.`;
     setText(cells.size, String(entry.size));
     setText(cells.delta, formatFixed(greeks.delta, 2));
     setText(cells.vega, formatFixed(greeks.vegaPerVolPt, 2));
     setText(cells.ttl, entry.ttl);
     cells.bid.classList.toggle("alert-red", alert.red);
     cells.ask.classList.toggle("alert-blue", alert.blue);
-    tr.classList.toggle("selected", entry.key === selectedKey);
     const newlyLit = (alert.red && !view.alert?.red) || (alert.blue && !view.alert?.blue);
     view.alert = alert;
     return newlyLit;
   }
 
-  function update({ combos, customerOrders, rows, priceMode, selectedKey }) {
-    const entries = entriesFrom(combos, customerOrders);
+  function update({ combos, rows, priceMode }) {
+    const entries = entriesFrom(combos);
     const keys = new Set(entries.map((entry) => entry.key));
     for (const [key, view] of views) {
       if (!keys.has(key)) {
@@ -145,12 +143,12 @@ export function createComboPanel(root, { onSelect }) {
     entries.forEach((entry, index) => {
       let view = views.get(entry.key);
       if (!view) {
-        view = buildRow(entry, onSelect);
+        view = buildRow(onTrade);
         views.set(entry.key, view);
       }
       view.tr.entry = entry;
       if (tbody.children[index] !== view.tr) tbody.insertBefore(view.tr, tbody.children[index] ?? null);
-      if (updateRow(view, entry, rows, priceMode, selectedKey)) {
+      if (updateRow(view, entry, rows, priceMode)) {
         lit = true;
         if (flash.input.checked) restartAnimation(view.tr, "alert-flash");
       }
