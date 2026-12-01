@@ -19,6 +19,7 @@ import { drawSmile, drawHistory } from "./charts.js";
 import { createGameOver } from "./gameover.js";
 import { finalScore } from "../engine/scoring.js";
 import { randomSeed, playUrl } from "./seedpick.js";
+import { createDebugOverlay } from "./debug.js";
 
 export const MS_PER_STEP = 1000;
 const CUSTOMER_SPREAD_LOOKBACK_STEPS = 10;
@@ -32,7 +33,7 @@ function eventsOfType(events, ...types) {
   return events.filter((event) => types.includes(event.type));
 }
 
-export function createGame({ seed, scenario, tape, elements }) {
+export function createGame({ seed, scenario, tape, elements, debug = false }) {
   const optionTick = scenario.options.optionTick;
   const multiplier = scenario.options.multiplier;
   const numSteps = scenario.time.numSteps;
@@ -100,6 +101,8 @@ export function createGame({ seed, scenario, tape, elements }) {
     },
   });
 
+  const debugOverlay = debug ? createDebugOverlay(elements.debug, { tape, numSteps }) : null;
+
   function showResults() {
     gameOver.show({
       scenario,
@@ -136,6 +139,7 @@ export function createGame({ seed, scenario, tape, elements }) {
     drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F });
     drawHistory(elements.history, { ...history, numSteps });
     controls.update(player, { queued: queue.size() });
+    debugOverlay?.update({ step: state.step, playerVol: player.volParams, playerAtmPath: history.atmPts });
     hud.update({ step: state.step, F: state.F, prevF, daysToExpiry: state.daysToExpiry, running: timer !== null, finished: isFinished(state) });
   }
 

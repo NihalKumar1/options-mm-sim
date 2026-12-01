@@ -4,9 +4,166 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Manual · PSU Quants Options MM</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/manual.css">
 </head>
 <body>
-  <h1>Manual</h1>
+  <header class="topbar">
+    <a class="wordmark home-link" href="/">PSU Quants Options MM</a>
+    <nav class="topnav" aria-label="Site">
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/manual" aria-current="page">Manual</a>
+    </nav>
+  </header>
+  <main class="manual">
+    <h1>Manual</h1>
+    <p class="lede">You are the market maker on options on one futures contract, PSQ. You keep a vol curve, quote every strike, trade with scripted customers and a competitor, hedge with futures, and get scored at Game Over against a hidden true vol surface.</p>
+    <nav class="toc" aria-label="Contents">
+      <a href="#quick-start">Quick start</a>
+      <a href="#game">The game</a>
+      <a href="#board">Option board</a>
+      <a href="#vol">Vol curve</a>
+      <a href="#position">Position &amp; Greeks</a>
+      <a href="#matching">Matching rules</a>
+      <a href="#trading">Your own trades</a>
+      <a href="#scoring">Scoring</a>
+      <a href="#keys">Keyboard</a>
+    </nav>
+
+    <section id="quick-start">
+      <h2>Quick start</h2>
+      <ol>
+        <li>Press <strong>Start</strong> (or <kbd>Space</kbd>). Your bids and offers go live on every strike around your vol curve.</li>
+        <li>Read the fills: getting <strong>lifted</strong> on your offers means your vol is too low; getting <strong>hit</strong> on your bids means it's too high. Move ATM with <kbd>Q</kbd>/<kbd>A</kbd>.</li>
+        <li>If only the puts or only the calls keep trading one way, fix the skew with <kbd>W</kbd>/<kbd>S</kbd> (and the wings with <kbd>E</kbd>/<kbd>D</kbd>).</li>
+        <li>Keep |Δ| and |Vega| inside the limit bars. <kbd>F</kbd> flattens delta with futures. Every step over a limit costs a penalty.</li>
+        <li>At Game Over your book is marked at the hidden true vol. Post your score and compare it on that seed's leaderboard.</li>
+      </ol>
+    </section>
+
+    <section id="game">
+      <h2>The game</h2>
+      <ul>
+        <li><strong>Seeds 1–100.</strong> A seed fixes everything: the scenario type, the futures path, the hidden true vol, every customer order and the competitor's quotes. Everyone on seed 42 faces exactly the same market; only your own quotes and trades differ.</li>
+        <li><strong>Steps.</strong> A game is 300 steps, one per second (about 5 minutes). You can pause at any time. Time to expiry shrinks by 0.01 trading days each step.</li>
+        <li><strong>Inputs apply at the next step.</strong> Every click and key press is queued and applied at the start of the next step, in order. The board previews queued changes right away, and a badge shows how many are queued.</li>
+        <li><strong>The true vol moves.</strong> It starts slightly off the opening surface, wanders during the game according to the scenario, and ends near the opening surface plus some randomness. You never see it; you infer it from the order flow.</li>
+        <li><strong>Scenario types:</strong> Calm market, Vol spike, Skew shift, Trending future, Pick-off and Competitor. The type is revealed on the Game Over screen.</li>
+      </ul>
+    </section>
+
+    <section id="board">
+      <h2>Option board</h2>
+      <p>One row per strike: calls on the left, puts on the right. The ATM row (strike nearest the future) is highlighted. All prices are per contract in points; one point is worth $100 (the multiplier).</p>
+      <table class="manual-table">
+        <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>Θ</td><td>Theta: change in theo over one trading day, in points per contract.</td></tr>
+          <tr><td>Γ</td><td>Gamma: change in delta per 1 point move in the future.</td></tr>
+          <tr><td>Vol</td><td>Your vol at this strike from your curve, in vol points (21.0 = 21%).</td></tr>
+          <tr><td>Δ</td><td>Delta per contract: theo change per 1 point move in the future (calls 0 to 1, puts −1 to 0).</td></tr>
+          <tr><td>BidQ / Bid</td><td>Your bid size and price: theo − edge, rounded <em>down</em> to the 0.05 tick. Customers who sell trade here.</td></tr>
+          <tr><td>Theo</td><td>Your theoretical value: Black-76 with your vol at that strike. Click up to 3 theo cells to build a spread in the ticket.</td></tr>
+          <tr><td>Ask / AskQ</td><td>Your ask price and size: theo + edge, rounded <em>up</em> to the tick. Customers who buy trade here.</td></tr>
+          <tr><td>STRIKE</td><td>Right-click a strike to override its edge or size (size 0 pulls that strike).</td></tr>
+          <tr><td>T Pos</td><td>Your net position at the strike, calls + puts (a call and a put at one strike are the same risk once delta-hedged). Hover for the split.</td></tr>
+          <tr><td>Vega (puts side)</td><td>Vega per contract: theo change per 1 vol point, in points.</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><strong>Lit cells</strong> are your live quotes. A <strong>dimmed, italic</strong> price is the competitor's, shown where it is strictly better than yours (or where you have no quote). Click it to trade against it.</li>
+        <li>A bid that would round to 0 shows "—": you don't bid there. Prices can be shown in decimals or eighths (display only).</li>
+        <li><strong>Edge</strong> is the half-width of your market (minimum one tick, 0.05). <strong>Size</strong> is the contracts on each side. <strong>Pull all</strong> (<kbd>Esc</kbd>) takes every quote down; <strong>Requote</strong> puts them back.</li>
+      </ul>
+    </section>
+
+    <section id="vol">
+      <h2>Vol curve: ATM, skew and curv</h2>
+      <p>Your whole board is priced from three numbers, in vol points. For a strike K with the future at F:</p>
+      <pre class="formula">m(K) = ln(K / F) / 0.10
+σ(K) = (atm + skew · m + curv · m²) / 100      (floored at 1%)</pre>
+      <ul>
+        <li><strong>m</strong> is moneyness in units of 10% log-moneyness: a strike about 10% above F has m ≈ 1, about 10% below has m ≈ −1.</li>
+        <li><strong>ATM</strong> is the vol at K = F. Raising it lifts every theo. Keys <kbd>Q</kbd> / <kbd>A</kbd>.</li>
+        <li><strong>Skew</strong> tilts the curve. With negative skew, low strikes (OTM puts) carry higher vol. Skew ▲ makes it less negative: OTM puts get cheaper and OTM calls dearer. Keys <kbd>W</kbd> / <kbd>S</kbd>.</li>
+        <li><strong>Curv</strong> bends the curve: ▲ raises vol on both wings relative to ATM. Keys <kbd>E</kbd> / <kbd>D</kbd>.</li>
+        <li>The curve <strong>floats with F</strong>: when the future moves, each strike's vol slides along the curve.</li>
+        <li>The tick boxes next to each control set how far one press moves it.</li>
+        <li>Prices are Black-76 on the future: <code>Call = e<sup>−rT</sup>(F·N(d1) − K·N(d2))</code>, <code>d1 = (ln(F/K) + ½σ²T)/(σ√T)</code>, <code>d2 = d1 − σ√T</code>, with T in years of 252 trading days.</li>
+      </ul>
+    </section>
+
+    <section id="position">
+      <h2>Position panel &amp; Greeks</h2>
+      <table class="manual-table">
+        <thead><tr><th>Greek</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td>Δ</td><td>Delta in futures-equivalent contracts, futures included. +10 means you gain about $1,000 if F rises 1 point.</td></tr>
+          <tr><td>Γ</td><td>Gamma: change in your Δ (contracts) per 1 point move in F.</td></tr>
+          <tr><td>$Γ</td><td>Dollar gamma: the change in your dollar delta for a 1% move in F (Γ · F² / 100 · $100).</td></tr>
+          <tr><td>Vega</td><td>$ gained per +1 vol point on every strike.</td></tr>
+          <tr><td>Slope</td><td>$ gained per +1.0 skew point (your exposure to the skew control).</td></tr>
+          <tr><td>Θ</td><td>$ gained per trading day of time decay.</td></tr>
+          <tr><td>P&amp;L</td><td>Cash plus every position marked at <em>your own</em> theo (futures at F). The true P&amp;L is only revealed at Game Over.</td></tr>
+          <tr><td>Futures</td><td>Your futures position in contracts.</td></tr>
+        </tbody>
+      </table>
+      <p>The <strong>limit bars</strong> show |Δ| and |Vega| against their limits (amber at 80%, red when breached), with the steps spent in breach so far and the penalty they have cost.</p>
+    </section>
+
+    <section id="matching">
+      <h2>Matching rules</h2>
+      <p>Each step, the customer orders that arrive are matched one at a time, in order, against your quotes (repriced at this step's F and time) and the competitor's.</p>
+      <ol>
+        <li>Each order has a side, a size and a <strong>limit</strong>: the most a buyer will pay or the least a seller will accept.</li>
+        <li>Your price for it is your ask (customer buys) or your bid (customer sells). For a spread it's the sum of your leg quotes in the trade's direction, and your size is the smallest leg size divided by its ratio.</li>
+        <li>If neither you nor the competitor crosses the limit, nothing trades ("no trade" in the ticker).</li>
+        <li>Otherwise the better price fills first, up to its size. <strong>Ties go to you.</strong> Any remainder goes to the other side if its price also crosses.</li>
+        <li>You trade at your own quoted prices. Fills use up quote size for the rest of that step; sizes refresh next step.</li>
+      </ol>
+      <p><strong>Informed</strong> customers price from the true vol and only trade when your theo is off by more than your edge allows, so one-sided fills are the signal. <strong>Noise</strong> customers trade randomly around the true value. The competitor quotes from the true vol with a fixed width and sometimes tightens on a block of strikes; it never reacts to you.</p>
+    </section>
+
+    <section id="trading">
+      <h2>Your own trades</h2>
+      <ul>
+        <li><strong>Competitor quotes:</strong> click a dimmed competitor price on the board to trade its full displayed size at that price.</li>
+        <li><strong>Futures:</strong> Buy/Sell N contracts at the futures bid/ask (F rounded to the 0.25 tick, ± one tick). <strong>Flatten Δ</strong> (<kbd>F</kbd>) trades the futures that bring your delta nearest zero.</li>
+        <li><strong>Combos:</strong> the combo panel lists resting spread quotes from other traders (with steps left) and recent customer spread orders (info only). A bid at or above your theo turns red; an ask at or below your theo turns blue. Click a resting combo to load it into the ticket and trade it.</li>
+        <li><strong>Spread ticket:</strong> edit legs, see theo, Δ and Vega per spread, and Save structures as quick buttons (last 7 per seed). Only a loaded resting combo can be traded.</li>
+        <li><strong>Edge captured</strong> on a fill (trade list) is how far the price was from your theo, in $: positive is good.</li>
+      </ul>
+    </section>
+
+    <section id="scoring">
+      <h2>Game Over scoring</h2>
+      <pre class="formula">P&amp;L at true  = cash + Σ option position · true theo · $100 + futures · F · $100
+penalty       = delta breach steps · delta penalty per step
+              + vega breach steps  · vega penalty per step
+score         = P&amp;L at true − penalty</pre>
+      <ul>
+        <li>The <strong>true theo</strong> is Black-76 at the final F and time, using the hidden true vol surface at the last step. That surface is near the opening surface plus some randomness, not wherever the market wandered in the middle.</li>
+        <li>A limit is breached on any step where, after that step's trades, |Δ| or |Vega| is <em>strictly</em> above its limit. Only <strong>time in breach</strong> counts: 1 contract over costs the same per step as 500 over.</li>
+        <li>Every seed uses a delta limit of 25 contracts ($500 per step over) and a vega limit of $7,000 per vol point ($200 per step over). The limit bars always show the current seed's values.</li>
+        <li>The Game Over screen reveals the scenario, compares your final vol with the true one, and shows your P&amp;L at your own theo next to the P&amp;L at the true surface.</li>
+        <li>Post your score with a name. The leaderboard keeps each name's best score per seed. Retries are fine.</li>
+      </ul>
+    </section>
+
+    <section id="keys">
+      <h2>Keyboard shortcuts</h2>
+      <table class="manual-table keys-table">
+        <tbody>
+          <tr><td><kbd>Space</kbd></td><td>Start / pause</td></tr>
+          <tr><td><kbd>Q</kbd> / <kbd>A</kbd></td><td>ATM vol up / down</td></tr>
+          <tr><td><kbd>W</kbd> / <kbd>S</kbd></td><td>Skew up / down</td></tr>
+          <tr><td><kbd>E</kbd> / <kbd>D</kbd></td><td>Curv up / down</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Flatten delta with futures</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Pull all quotes (or close the Game Over screen)</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
 </body>
 </html>

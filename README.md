@@ -72,5 +72,19 @@ Vercel reads `vercel.json` (clean URLs, cache headers) and `pyproject.toml` (Pyt
 4. Every pull request gets its own preview URL. Pushes to `master` deploy to production.
 5. Leaderboard database: create a free Neon Postgres project and set `DATABASE_URL` in the Vercel project's **Settings → Environment Variables** to Neon's **pooled** connection string (the host contains `-pooler`, ending in `?sslmode=require&channel_binding=require`). Set it for Production and Preview. Without it, the function falls back to SQLite on Vercel's read-only filesystem and the score endpoints fail. After deploying, post a score and check `/api/leaderboard?seed=N`.
 
-Later:
-- **M8:** add the custom domain (SPEC D6) under the project's **Settings → Domains**, and add the DNS record Vercel shows in Cloudflare.
+6. In **Settings → Git**, check that the Production Branch is `master`.
+7. Custom domain (SPEC D6): `ommsim.psuquants.com`. In **Settings → Domains**, add `ommsim.psuquants.com` and copy the CNAME target Vercel shows (for example `cname.vercel-dns.com` or a project-specific `…vercel-dns-0xx.com`). psuquants.com's DNS is at Namecheap: **Domain List → psuquants.com → Advanced DNS → Add New Record**, Type `CNAME`, Host `ommsim`, Value = the target Vercel showed, TTL Automatic. Wait until Vercel shows "Valid Configuration" (it issues the HTTPS certificate itself).
+8. Check `https://ommsim.psuquants.com/healthz` returns `ok`, then play a game and post a score.
+
+The psuquants.com tab page lives in `docs/website/` with instructions for the website repo. `docs/MEETING_NOTES.md` is the script for running a game at a meeting.
+
+## Tuning the scenarios
+`tools/simulate.mjs` plays all 100 seeds with three scripted bots (do-nothing, a sensible flow-reading hedger, and a stubborn wrong-vol bot) and checks that the sensible bot clearly wins:
+```bash
+node tools/simulate.mjs           # report per template, PASS/FAIL checks (exit code 1 on FAIL)
+node tools/simulate.mjs --seed 42 # one seed, all three bots
+node tools/simulate.mjs --json    # the full report as JSON
+```
+Any change to `public/scenarios/` changes what seeds produce: rerun the simulator and bump `ENGINE_VERSION` (in `public/js/engine/scenario.js` and `server/settings.py`).
+
+For tuning by hand, `/play?seed=N&debug=1` shows the true vol next to yours every step.

@@ -37,13 +37,16 @@ def test_engine_module_is_served_as_javascript(client):
     assert response.headers["content-type"].startswith("text/javascript")
 
 
+TEMPLATE_IDS = ["CALM", "VOLSPIKE", "SKEWSHIFT", "TREND", "PICKOFF", "COMPETE"]
+
+
 def test_scenarios_index_is_served(client):
     response = client.get("/scenarios/index.json")
     assert response.status_code == 200
-    assert response.json() == ["CALM", "VOLSPIKE"]
+    assert response.json() == TEMPLATE_IDS
 
 
-@pytest.mark.parametrize("template_id", ["CALM", "VOLSPIKE"])
+@pytest.mark.parametrize("template_id", TEMPLATE_IDS)
 def test_scenario_templates_are_served(client, template_id):
     response = client.get(f"/scenarios/templates/{template_id}.json")
     assert response.status_code == 200

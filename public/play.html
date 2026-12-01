@@ -4,13 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Play · PSU Quants Options MM</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/play.css">
 </head>
 <body class="play">
   <header class="topbar">
     <a class="wordmark home-link" href="/">PSU Quants Options MM</a>
+    <nav class="topnav" aria-label="Site">
+      <a href="/leaderboard" target="_blank" rel="noopener">Leaderboard</a>
+      <a href="/manual" target="_blank" rel="noopener">Manual</a>
+    </nav>
   </header>
+  <div id="small-screen" class="small-screen" role="dialog" aria-modal="true" aria-labelledby="small-screen-title">
+    <div class="panel small-screen-card">
+      <h2 id="small-screen-title">Use a laptop</h2>
+      <p>The option board needs a window at least 1280 pixels wide. Open this page on a laptop or desktop, or widen the window.</p>
+      <button id="small-screen-continue" type="button" class="primary">Continue anyway</button>
+    </div>
+  </div>
   <p id="load-error" class="load-error" hidden></p>
   <section id="seed-error" class="panel seed-error" hidden>
     <h2>Can't start this game</h2>
@@ -54,6 +66,7 @@
       </div>
     </main>
     <div id="gameover" class="gameover" hidden></div>
+    <aside id="debug" class="panel debug-overlay" hidden></aside>
   </div>
   <script type="module" src="/js/main.js"></script>
 </body>

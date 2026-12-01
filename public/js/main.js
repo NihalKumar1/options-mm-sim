@@ -4,6 +4,7 @@ import { buildTape } from "./engine/tape.js";
 import { randomSeed, playUrl } from "./ui/seedpick.js";
 import { createGame } from "./ui/game.js";
 import { writeStored, LAST_SEED_KEY } from "./ui/storage.js";
+import { isDebugRequested } from "./ui/debug.js";
 
 const SCENARIOS_URL = "/scenarios/";
 
@@ -64,6 +65,7 @@ async function boot() {
     seed,
     scenario,
     tape,
+    debug: isDebugRequested(window.location.search),
     elements: {
       hud: document.getElementById("hud"),
       board: document.getElementById("board"),
@@ -77,8 +79,13 @@ async function boot() {
       smile: document.getElementById("smile"),
       history: document.getElementById("history"),
       gameover: document.getElementById("gameover"),
+      debug: document.getElementById("debug"),
     },
   });
 }
+
+document.getElementById("small-screen-continue").addEventListener("click", () => {
+  document.body.classList.add("small-screen-ok");
+});
 
 boot().catch(showLoadError);

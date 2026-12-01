@@ -129,7 +129,12 @@ export function createGameOver(root, { seed, engineVersion, msPerStep, onPlayAga
     }),
   );
 
-  card.append(close, heading, scenarioLine, summary, charts, post.element, actions);
+  const manualLink = el("a", "", "How scoring works");
+  Object.assign(manualLink, { href: "/manual#scoring", target: "_blank", rel: "noopener" });
+  const manualNote = el("p", "muted gameover-manual");
+  manualNote.append(manualLink);
+
+  card.append(close, heading, scenarioLine, summary, manualNote, charts, post.element, actions);
   root.append(card);
 
   function renderSummary({ scenario, score, playerVol, trueEnd }) {
