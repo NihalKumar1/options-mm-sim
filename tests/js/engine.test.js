@@ -13,14 +13,14 @@ const SEED = 42;
 const scenario = generateScenario(SEED, templates);
 const tape = buildTape(scenario, SEED);
 
-const bump = (field, deltaPts) => ({ type: "bumpVol", payload: { field, deltaPts } });
+const bump = (node, deltaPts) => ({ type: "bumpVol", payload: { node, deltaPts } });
 
 const ACTION_SCRIPT = {
-  1: [bump("atm", 0.1), bump("atm", 0.1)],
+  1: [bump(2, 0.1), bump(3, 0.1)],
   5: [{ type: "setEdge", payload: { edge: 0.4 } }],
-  40: [bump("skew", -0.2), { type: "setStrikeOverride", payload: { strike: scenario.options.strikeMin, size: 0 } }],
+  40: [bump(0, 0.2), bump(5, -0.2), { type: "setStrikeOverride", payload: { strike: scenario.options.strikeMin, size: 0 } }],
   120: [{ type: "pullAll" }],
-  121: [{ type: "requote" }, bump("curv", 0.05)],
+  121: [{ type: "requote" }, bump(1, 0.05)],
   250: [{ type: "setQuoteSize", payload: { size: 7 } }],
   30: [{ type: "tradeFutures", payload: { side: "buy", qty: 4 } }],
   60: [hitFirstCompetitor(59), { type: "flattenDelta" }],
@@ -48,7 +48,7 @@ test("initState opens at step 0 with F0, the full DTE and the opening player sta
   assert.equal(state.F, scenario.underlying.F0);
   assert.equal(state.daysToExpiry, scenario.time.daysAtStart);
   assert.equal(state.tYears, scenario.time.daysAtStart / 252);
-  assert.deepEqual(state.player, initPlayerState(scenario));
+  assert.deepEqual(state.player, initPlayerState(scenario, scenario.time.daysAtStart / 252));
   assert.equal(state.strikes.length, scenario.options.numStrikes);
 });
 
@@ -73,15 +73,15 @@ test("unit: tYears is trading days to expiry / 252", () => {
 test("step does not mutate the previous state", () => {
   const start = initState(scenario, tape);
   const before = stateHash(start);
-  step(start, [bump("atm", 1)]);
+  step(start, [bump(2, 1)]);
   assert.equal(start.step, 0);
   assert.equal(stateHash(start), before);
 });
 
 test("queued actions apply at the step boundary, in order", () => {
   const start = initState(scenario, tape);
-  const { state } = step(start, [bump("atm", 0.1), bump("atm", 0.25), { type: "setEdge", payload: { edge: 0.5 } }]);
-  assert.ok(Math.abs(state.player.volParams.atm - (start.player.volParams.atm + 0.35)) < 1e-12);
+  const { state } = step(start, [bump(3, 0.1), bump(3, 0.25), { type: "setEdge", payload: { edge: 0.5 } }]);
+  assert.ok(Math.abs(state.player.nodeVolPts[3] - (start.player.nodeVolPts[3] + 0.35)) < 1e-12);
   assert.equal(state.player.edge, 0.5);
   const strike = scenario.options.strikeMin;
   const setThenClear = step(start, [
@@ -98,7 +98,7 @@ test("queued actions apply at the step boundary, in order", () => {
 
 test("applyPlayerActions previews exactly what the next step applies", () => {
   const start = initState(scenario, tape);
-  const actions = [bump("atm", 0.3), { type: "pullAll" }];
+  const actions = [bump(1, 0.3), { type: "pullAll" }];
   const preview = applyPlayerActions(start.player, actions, scenario.options.optionTick);
   assert.deepEqual(step(start, actions).state.player, preview);
 });

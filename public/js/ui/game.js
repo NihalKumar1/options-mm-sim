@@ -1,11 +1,13 @@
 import { initState, step, isFinished, applyPlayerActions } from "../engine/engine.js";
 import { createActionQueue } from "../engine/queue.js";
 import { quoteBoard } from "../engine/state.js";
+import { NODES, atmVolPts, nodeStrikes } from "../engine/nodecurve.js";
 import { atmStrike } from "../engine/strikes.js";
 import { aggregateGreeks, marksFromBoard, pnl } from "../engine/positions.js";
 import { bookFromQuotes } from "../engine/matching.js";
-import { createBoard, updateBoard, flashFills } from "./board.js";
-import { createControls, isTyping } from "./controls.js";
+import { createBoard, updateBoard, flashFills, recenterBoard } from "./board.js";
+import { createControls } from "./controls.js";
+import { createVolNodes } from "./volnodes.js";
 import { createOverridePopover } from "./overrides.js";
 import { createRiskPanel } from "./riskpanel.js";
 import { createHud, formatClock } from "./hud.js";
@@ -50,7 +52,7 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
 
   function record() {
     history.F.push(state.F);
-    history.atmPts.push(state.player.volParams.atm);
+    history.atmPts.push(atmVolPts(state.player.nodeVolPts, state.tYears));
     history.pnlDollars.push(state.pnlDollars);
   }
 
@@ -90,7 +92,8 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
       render();
     },
   });
-  const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onPause: pause, onReset: reset, onResults: () => gameOver.reopen() });
+  const volNodes = createVolNodes(elements.volNodes, elements.volTick, { scenario, dispatch });
+  const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onReset: reset, onResults: () => gameOver.reopen() });
   const gameOver = createGameOver(elements.gameover, {
     seed,
     engineVersion: scenario.engineVersion,
@@ -107,7 +110,8 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
     gameOver.show({
       scenario,
       score: finalScore(state, tape, scenario),
-      playerVol: state.player.volParams,
+      playerNodeVolPts: state.player.nodeVolPts,
+      tYears: state.tYears,
       trueEnd: tape.trueVol[numSteps],
       trueAtmPath: tape.trueVol.map((curvePts) => curvePts.atm),
       F: tape.F[numSteps],
@@ -136,16 +140,20 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
     const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
     riskPanel.update({ ...greeks, pnlDollars }, state.positions, { breaches: state.breaches, limits: scenario.risk });
     futuresBox.update({ F: state.F, futuresPosition: state.positions.futures, deltaContracts: greeks.deltaContracts });
-    drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F });
+    const nodeKs = nodeStrikes(player.nodeVolPts, state.F, state.tYears);
+    const nodes = nodeKs.map((K, i) => ({ K, volPts: player.nodeVolPts[i], label: NODES[i].label }));
+    drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F, nodes });
     drawHistory(elements.history, { ...history, numSteps });
     controls.update(player, { queued: queue.size() });
-    debugOverlay?.update({ step: state.step, playerVol: player.volParams, playerAtmPath: history.atmPts });
+    volNodes.update(player);
+    debugOverlay?.update({ step: state.step, nodeVolPts: player.nodeVolPts, nodeKs, F: state.F, playerAtmPath: history.atmPts });
     hud.update({ step: state.step, F: state.F, prevF, daysToExpiry: state.daysToExpiry, running: timer !== null, finished: isFinished(state) });
   }
 
   function tick() {
     if (isFinished(state)) {
-      pause();
+      stopTimer();
+      render();
       return;
     }
     prevF = state.F;
@@ -168,13 +176,8 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
   }
 
   function start() {
-    if (timer !== null || isFinished(state)) return;
+    if (timer !== null || isFinished(state) || state.step > 0) return;
     timer = setInterval(tick, MS_PER_STEP);
-    render();
-  }
-
-  function pause() {
-    stopTimer();
     render();
   }
 
@@ -190,30 +193,17 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
     trades.clear();
     comboPanel.clear();
     ticket.clear();
+    recenterBoard(board);
     render();
   }
 
-  function togglePause() {
-    if (timer !== null) pause();
-    else start();
-  }
-
-  function isSpace(event) {
-    return event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !isTyping(event.target);
-  }
-
-  document.addEventListener("keydown", (event) => {
-    if (!isSpace(event)) return;
-    event.preventDefault();
-    if (!event.repeat) togglePause();
+  window.addEventListener("resize", () => {
+    recenterBoard(board);
+    render();
   });
-  document.addEventListener("keyup", (event) => {
-    if (isSpace(event)) event.preventDefault();
-  });
-  window.addEventListener("resize", render);
 
   record();
   render();
 
-  return { start, pause, reset };
+  return { start, reset };
 }

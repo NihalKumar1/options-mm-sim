@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BOT_KINDS, createBot, prepareSeed, playGame } from "../../tools/bots.mjs";
 import { evaluate } from "../../tools/simulate.mjs";
 import { initState } from "../../public/js/engine/engine.js";
-import { loadTemplates } from "./helpers.js";
+import { loadTemplates, shiftAll } from "./helpers.js";
 
 const templates = loadTemplates();
 
@@ -25,11 +25,11 @@ test("the do-nothing bot never acts", () => {
   assert.equal(game.futuresVolume, 0);
 });
 
-test("the wrong-vol bot moves ATM 3 points at step 0, up on odd seeds and down on even ones", () => {
+test("the wrong-vol bot shifts all 6 nodes 3 points at step 0, up on odd seeds and down on even ones", () => {
   for (const seed of [3, 4]) {
     const { scenario, tape } = prepareSeed(seed, templates);
     const actions = createBot("wrongVol", seed).actions(initState(scenario, tape));
-    assert.deepEqual(actions[0], { type: "bumpVol", payload: { field: "atm", deltaPts: seed % 2 === 1 ? 3 : -3 } });
+    assert.deepEqual(actions.slice(0, 6), shiftAll(seed % 2 === 1 ? 3 : -3));
   }
 });
 

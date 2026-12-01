@@ -2,7 +2,7 @@ import { PRICE_EPS } from "./matching.js";
 
 const TYPES = ["call", "put"];
 const MAX_CELLS = 3;
-const GREEK_KEYS = ["delta", "gamma", "vegaPerVolPt", "thetaPerDay", "slopePerSkewPt"];
+const GREEK_KEYS = ["delta", "gamma", "vegaPerVolPt", "thetaPerDay"];
 
 function letter(type) {
   return type === "call" ? "C" : "P";

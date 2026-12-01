@@ -1,5 +1,5 @@
 import { black76, roundToTick } from "./pricing.js";
-import { volDecimalAt } from "./volcurve.js";
+import { nodeVolDecimalAt } from "./nodecurve.js";
 import { quoteBoard } from "./state.js";
 import { applyFill, aggregateGreeks } from "./positions.js";
 import { bookFromBoard, bookFromQuotes, quotesFromBook, bookQuote, matchOrder, consumeFill } from "./matching.js";
@@ -18,7 +18,7 @@ function sideSign(side) {
 
 function playerTheo(ctx, strike, type) {
   const r = ctx.scenario.time.rate;
-  return black76(type, ctx.F, strike, ctx.tYears, r, volDecimalAt(ctx.player.volParams, strike, ctx.F)).price;
+  return black76(type, ctx.F, strike, ctx.tYears, r, nodeVolDecimalAt(ctx.player.nodeVolPts, strike, ctx.F, ctx.tYears)).price;
 }
 
 export function fillEvent({ step, source, orderId = null, label, trade, legTheos, multiplier }) {

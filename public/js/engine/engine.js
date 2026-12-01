@@ -21,12 +21,13 @@ export function initState(scenario, tape) {
   if (!Array.isArray(tape?.F) || tape.F.length !== numSteps + 1) {
     throw new Error(`initState: tape.F must have numSteps + 1 = ${numSteps + 1} entries`);
   }
+  const clock = clockAt(scenario, tape, 0);
   return {
     scenario,
     tape,
     strikes: buildStrikes(scenario),
-    ...clockAt(scenario, tape, 0),
-    player: initPlayerState(scenario),
+    ...clock,
+    player: initPlayerState(scenario, clock.tYears),
     positions: emptyPositions(),
     competitorQuotes: competitorQuotesAt(tape, 0),
     comboUsed: {},

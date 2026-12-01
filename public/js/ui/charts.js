@@ -59,7 +59,23 @@ function drawGridY(ctx, lo, hi, y, width, left, right, formatY) {
   }
 }
 
-export function drawSmile(canvas, { strikes, curves: rawCurves, F }) {
+function drawNodes(ctx, nodes, x, y, kMin, kMax) {
+  const color = cssVar("--gold", "#f5d06b");
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  nodes.forEach((node, i) => {
+    if (node.K < kMin || node.K > kMax) return;
+    ctx.beginPath();
+    ctx.arc(x(node.K), y(node.volPts), 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillText(String(i + 1), x(node.K), y(node.volPts) - 7);
+  });
+}
+
+export function drawSmile(canvas, { strikes, curves: rawCurves, F, nodes = [] }) {
   const { ctx, width, height } = sizeCanvas(canvas);
   const curves = withResolvedColors(rawCurves);
   ctx.clearRect(0, 0, width, height);
@@ -70,7 +86,7 @@ export function drawSmile(canvas, { strikes, curves: rawCurves, F }) {
 
   const kMin = strikes[0];
   const kMax = strikes[strikes.length - 1];
-  const allVols = curves.flatMap((c) => c.volPts);
+  const allVols = [...curves.flatMap((c) => c.volPts), ...nodes.map((n) => n.volPts)];
   let vMin = Math.min(...allVols);
   let vMax = Math.max(...allVols);
   const vPad = Math.max((vMax - vMin) * 0.1, 0.5);
@@ -123,6 +139,7 @@ export function drawSmile(canvas, { strikes, curves: rawCurves, F }) {
       ctx.fill();
     });
   }
+  drawNodes(ctx, nodes, x, y, kMin, kMax);
   drawLegend(ctx, curves, PAD.left + 4, 0);
 }
 

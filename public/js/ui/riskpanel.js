@@ -12,7 +12,6 @@ const ROWS = [
   { key: "gammaContractsPerPt", label: "Γ", title: "Gamma: delta change per 1 point of F", format: (x) => formatFixed(x, 3) },
   { key: "dollarGammaPerPct", label: "$Γ", title: "Dollar gamma: $ delta change per 1% move", format: formatDollars },
   { key: "vegaDollarsPerVolPt", label: "Vega", title: "$ per 1 vol point", format: formatDollars },
-  { key: "slopeDollarsPerSkewPt", label: "Slope", title: "$ per 1 skew point", format: formatDollars },
   { key: "thetaDollarsPerDay", label: "Θ", title: "$ per trading day", format: formatDollars },
   { key: "pnlDollars", label: "P&L", title: "P&L marked at your own theo", format: formatDollars },
 ];

@@ -36,12 +36,19 @@
     <div id="hud" class="hud mono"></div>
     <main class="play-grid">
       <div class="col col-left">
-        <section id="risk-panel" class="panel"></section>
-        <section id="controls" class="panel"></section>
+        <section class="panel smile-panel">
+          <div class="smile-head">
+            <h2>Vol smile</h2>
+            <div id="vol-tick" class="vol-tick"></div>
+          </div>
+          <canvas id="smile" class="smile"></canvas>
+          <div id="vol-nodes" class="vol-nodes"></div>
+        </section>
+        <section id="risk-panel" class="panel risk-panel"></section>
+        <section id="controls" class="panel controls-panel"></section>
       </div>
       <div class="col col-center">
         <section class="panel board-panel">
-          <h2>Option board</h2>
           <div class="board-scroll">
             <table id="board" class="board mono"></table>
           </div>
@@ -52,16 +59,12 @@
         </div>
       </div>
       <div class="col col-right">
-        <section id="trades" class="panel"></section>
-        <section id="ticker" class="panel"></section>
         <section id="futures" class="panel"></section>
-        <section class="panel">
+        <section id="trades" class="panel list-panel"></section>
+        <section id="ticker" class="panel list-panel"></section>
+        <section class="panel history-panel">
           <h2>F &amp; ATM vol</h2>
           <canvas id="history" class="history"></canvas>
-        </section>
-        <section class="panel">
-          <h2>Vol smile</h2>
-          <canvas id="smile" class="smile"></canvas>
         </section>
       </div>
     </main>

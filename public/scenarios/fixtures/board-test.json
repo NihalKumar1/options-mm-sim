@@ -8,7 +8,7 @@
   "options": { "strikeStepPct": 0.027, "strikeMin": 220, "strikeMax": 520, "strikeStep": 10, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100 },
   "time": { "numSteps": 300, "daysAtStart": 60, "daysPerStep": 0.01, "rate": 0.05 },
   "openVol": { "atm": 21, "skew": -3, "curv": 0.8 },
-  "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
+  "volTickPts": 0.1,
   "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
   "trueVolWaypoints": [
     { "step": 150, "dAtm": 4, "dSkew": -1, "dCurv": 0 },

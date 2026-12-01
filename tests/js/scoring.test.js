@@ -4,6 +4,7 @@ import { generateScenario } from "../../public/js/engine/scenario.js";
 import { buildTape } from "../../public/js/engine/tape.js";
 import { initState, step, isFinished } from "../../public/js/engine/engine.js";
 import { black76 } from "../../public/js/engine/pricing.js";
+import { nodeVolDecimalAt } from "../../public/js/engine/nodecurve.js";
 import {
   emptyBreaches,
   updateBreaches,
@@ -104,24 +105,31 @@ function handBuiltCase() {
   return { state, handTape, kAtm, kPut, trueEnd, positions };
 }
 
-function markBook(positions, F, kAtm, kPut, curvePts) {
+const tYearsAtEnd = (scenario.time.daysAtStart - N * scenario.time.daysPerStep) / 252;
+
+function quadraticVol(curvePts) {
+  return (K, F) => {
+    const m = Math.log(K / F) / 0.1;
+    return (curvePts.atm + curvePts.skew * m + curvePts.curv * m * m) / 100;
+  };
+}
+
+function markBook(positions, F, kAtm, kPut, volAt) {
   const { time, options } = scenario;
-  const tYears = (time.daysAtStart - N * time.daysPerStep) / 252;
-  const m = Math.log(kPut / F) / 0.1;
-  const putVolDecimal = (curvePts.atm + curvePts.skew * m + curvePts.curv * m * m) / 100;
-  const call = black76("call", F, kAtm, tYears, time.rate, curvePts.atm / 100).price;
-  const put = black76("put", F, kPut, tYears, time.rate, putVolDecimal).price;
+  const call = black76("call", F, kAtm, tYearsAtEnd, time.rate, volAt(kAtm, F)).price;
+  const put = black76("put", F, kPut, tYearsAtEnd, time.rate, volAt(kPut, F)).price;
   return positions.cash + (5 * call - 3 * put + 2 * F) * options.multiplier;
 }
 
 test("finalScore: a small known book marked by hand at F[N], T(N) and trueVol[N]", () => {
   const { state, handTape, kAtm, kPut, trueEnd, positions } = handBuiltCase();
   const result = finalScore(state, handTape, scenario);
-  const expectedTrue = markBook(positions, kAtm, kAtm, kPut, trueEnd);
-  const expectedOwn = markBook(positions, kAtm, kAtm, kPut, scenario.openVol);
+  const expectedTrue = markBook(positions, kAtm, kAtm, kPut, quadraticVol(trueEnd));
+  const ownVol = (K, F) => nodeVolDecimalAt(state.player.nodeVolPts, K, F, tYearsAtEnd);
+  const expectedOwn = markBook(positions, kAtm, kAtm, kPut, ownVol);
   assert.ok(Math.abs(result.pnlTrue - expectedTrue) < 1e-6, `${result.pnlTrue} vs ${expectedTrue}`);
   assert.ok(Math.abs(result.pnlOwn - expectedOwn) < 1e-6, `${result.pnlOwn} vs ${expectedOwn}`);
-  const atStart = markBook(positions, kAtm, kAtm, kPut, handTape.trueVol[0]);
+  const atStart = markBook(positions, kAtm, kAtm, kPut, quadraticVol(handTape.trueVol[0]));
   assert.ok(Math.abs(result.pnlTrue - atStart) > 1, "marked with trueVol[N], not trueVol[0]");
   assert.ok(Math.abs(result.pnlTrue - expectedOwn) > 1, "marked with trueVol[N], not the player's vol");
   const { deltaPenaltyPerStep, vegaPenaltyPerStep } = scenario.risk;
@@ -142,10 +150,10 @@ test("finalScore throws before the game is over", () => {
 });
 
 const SCRIPT = {
-  3: [{ type: "bumpVol", payload: { field: "atm", deltaPts: 0.3 } }],
+  3: [{ type: "bumpVol", payload: { node: 2, deltaPts: 0.3 } }, { type: "bumpVol", payload: { node: 3, deltaPts: 0.3 } }],
   20: [{ type: "tradeFutures", payload: { side: "buy", qty: 15 } }],
   90: [{ type: "flattenDelta" }],
-  150: [{ type: "bumpVol", payload: { field: "skew", deltaPts: -0.4 } }],
+  150: [{ type: "bumpVol", payload: { node: 0, deltaPts: 0.4 } }, { type: "bumpVol", payload: { node: 5, deltaPts: -0.4 } }],
   210: [{ type: "setEdge", payload: { edge: 0.15 } }],
 };
 

@@ -18,4 +18,10 @@ export function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+export const bumpNode = (node, deltaPts) => ({ type: "bumpVol", payload: { node, deltaPts } });
+
+export function shiftAll(deltaPts) {
+  return [0, 1, 2, 3, 4, 5].map((node) => bumpNode(node, deltaPts));
+}
+
 export const ALL_SEEDS = Array.from({ length: 100 }, (_, i) => i + 1);

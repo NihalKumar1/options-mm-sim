@@ -1,28 +1,24 @@
 import { netByStrike } from "../engine/positions.js";
 import { bookQuote, PRICE_EPS } from "../engine/matching.js";
-import { formatPrice, formatBid, formatSize, formatFixed } from "./format.js";
+import { formatPrice, formatBid, formatFixed } from "./format.js";
 
-const BID_KINDS = ["bid", "bidSize"];
-const ASK_KINDS = ["ask", "askSize"];
+const BID_KINDS = ["bid"];
+const ASK_KINDS = ["ask"];
 
 const CALL_COLUMNS = [
   { key: "thetaPerDay", label: "Θ", title: "Theta: points per trading day", kind: "greek", digits: 3 },
   { key: "gamma", label: "Γ", title: "Gamma: delta change per 1 point of F", kind: "greek", digits: 4 },
   { key: "volPts", label: "Vol", title: "Your vol at this strike, in vol points", kind: "greek", digits: 2 },
   { key: "delta", label: "Δ", title: "Delta per contract", kind: "greek", digits: 2 },
-  { key: "bidSize", label: "BidQ", title: "Size on your bid (customers sell to you here)", kind: "bidSize" },
   { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid; click it to hit it", kind: "bid" },
   { key: "theo", label: "Theo", title: "Your theo from your vol curve. Click to add to the spread ticket", kind: "theo" },
   { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer; click it to lift it", kind: "ask" },
-  { key: "askSize", label: "AskQ", title: "Size on your ask (customers buy from you here)", kind: "askSize" },
 ];
 
 const PUT_COLUMNS = [
-  { key: "bidSize", label: "BidQ", title: "Size on your bid (customers sell to you here)", kind: "bidSize" },
   { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid; click it to hit it", kind: "bid" },
   { key: "theo", label: "Theo", title: "Your theo from your vol curve. Click to add to the spread ticket", kind: "theo" },
   { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer; click it to lift it", kind: "ask" },
-  { key: "askSize", label: "AskQ", title: "Size on your ask (customers buy from you here)", kind: "askSize" },
   { key: "delta", label: "Δ", title: "Delta per contract", kind: "greek", digits: 2 },
   { key: "vegaPerVolPt", label: "Vega", title: "Vega: points per 1 vol point", kind: "greek", digits: 2 },
 ];
@@ -99,7 +95,7 @@ export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick,
     return { strike, tr, strikeCell, tposCell, call, put };
   });
   tableEl.append(thead, tbody);
-  return { rows };
+  return { rows, tableEl, centeredAtm: null };
 }
 
 function setText(cell, text) {
@@ -113,8 +109,6 @@ function setTitle(cell, title) {
 function cellText(column, quote, priceMode) {
   switch (column.kind) {
     case "greek": return formatFixed(quote[column.key], column.digits);
-    case "bidSize": return formatSize(quote.bidSize);
-    case "askSize": return formatSize(quote.askSize);
     case "bid": return formatBid(quote.bid, priceMode);
     case "ask": return formatPrice(quote.ask, priceMode);
     case "theo": return formatPrice(quote.theo, priceMode);
@@ -150,12 +144,26 @@ function compTitle(group, quote, comp, priceMode) {
   return `Competitor ${bid ? "bid" : "ask"} ${theirs} (yours: ${mine}). Click to ${verb} the competitor.`;
 }
 
+function ownTitle(group, quote, priceMode) {
+  const bid = group === "bid";
+  return `Your ${bid ? "bid" : "ask"}: ${bid ? yours(quote.bid, quote.bidSize, priceMode) : yours(quote.ask, quote.askSize, priceMode)}`;
+}
+
+function centerAtm(board, atmStrike) {
+  if (board.centeredAtm === atmStrike) return;
+  const container = board.tableEl.parentElement;
+  const view = board.rows.find((row) => row.strike === atmStrike);
+  if (!container || !view || container.clientHeight === 0) return;
+  const headHeight = board.tableEl.tHead?.offsetHeight ?? 0;
+  const visible = container.clientHeight - headHeight;
+  container.scrollTop = view.tr.offsetTop - headHeight - (visible - view.tr.offsetHeight) / 2;
+  board.centeredAtm = atmStrike;
+}
+
 function compText(column, comp, priceMode) {
   switch (column.kind) {
     case "bid": return formatPrice(comp.bid, priceMode);
-    case "bidSize": return formatSize(comp.bidSize);
     case "ask": return formatPrice(comp.ask, priceMode);
-    case "askSize": return formatSize(comp.askSize);
     default: return "";
   }
 }
@@ -172,7 +180,7 @@ function updateSide(side, columns, quote, priceMode, comp, strike, type) {
     setText(cell, showComp ? compText(column, comp, priceMode) : cellText(column, quote, priceMode));
     cell.classList.toggle("on", !showComp && isOn(column, quote));
     cell.classList.toggle("comp", showComp);
-    if (group) setTitle(cell, showComp ? compTitle(group, quote, comp, priceMode) : "");
+    if (group) setTitle(cell, showComp ? compTitle(group, quote, comp, priceMode) : ownTitle(group, quote, priceMode));
   }
 }
 
@@ -204,6 +212,11 @@ export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions,
     setText(view.tposCell, String(tpos.net));
     setTitle(view.tposCell, `Calls ${tpos.calls} · Puts ${tpos.puts}`);
   });
+  centerAtm(board, atmStrike);
+}
+
+export function recenterBoard(board) {
+  board.centeredAtm = null;
 }
 
 function flash(cell, className) {
