@@ -1,0 +1,53 @@
+{
+  "id": "PICKOFF",
+  "title": "Pick-off",
+  "description": "Most of the flow is informed, so a wrong vol gets picked off fast. Learn to read one-sided flow.",
+  "weight": 12,
+  "underlying": {
+    "symbol": "PSQ",
+    "F0": {"min": 330, "max": 420, "tick": 0.25},
+    "futuresTick": 0.25,
+    "futuresHalfSpread": 0.25
+  },
+  "options": {"strikeStepPct": 0.027, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100},
+  "time": {"numSteps": 300, "daysAtStart": {"min": 45, "max": 75, "tick": 1}, "daysPerStep": 0.01, "rate": 0.05},
+  "openVol": {
+    "atm": {"min": 16, "max": 26, "tick": 0.1},
+    "skew": {"min": -3.5, "max": -1.5, "tick": 0.1},
+    "curv": {"min": 0.4, "max": 1.0, "tick": 0.05}
+  },
+  "volTicks": {"atm": 0.1, "skew": 0.1, "curv": 0.05},
+  "trueVolStartOffset": {"atm": 1.5, "skew": 0.3, "curv": 0.1},
+  "trueVolWaypoints": [
+    {"step": {"min": 80, "max": 140}, "dAtm": {"min": -2.5, "max": 2.5}, "dSkew": {"min": -0.5, "max": 0.5}},
+    {"step": {"min": 180, "max": 240}, "dAtm": {"min": -2.5, "max": 2.5}, "dSkew": {"min": -0.5, "max": 0.5}}
+  ],
+  "trueVolEndNoise": {"atm": 1.5, "skew": 0.4, "curv": 0.15},
+  "trueVolStepNoise": {"atm": 0.02, "skew": 0.01, "curv": 0.005},
+  "realizedVol": [{"fromStep": 0, "volDecimal": {"min": 0.12, "max": 0.18}}],
+  "driftPerYear": 0,
+  "jumps": [],
+  "playerStart": {"edge": 0.25, "quoteSize": 20},
+  "flow": {
+    "ordersPerStep": [{"fromStep": 0, "rate": {"min": 0.5, "max": 0.7}}],
+    "informedShare": {"min": 0.8, "max": 0.9},
+    "informedAggression": 0.08,
+    "noiseAggression": 0.4,
+    "sizeDist": {"min": 5, "max": 40},
+    "spreadShare": 0.25,
+    "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle", "strangle"],
+    "strikeWeighting": {"type": "gaussianDelta", "width": 0.25},
+    "otmShare": 0.8
+  },
+  "competitor": {
+    "baseEdge": 0.35,
+    "aggressiveEdge": 0.15,
+    "size": 10,
+    "aggressiveEpisodes": 1,
+    "episodeSteps": [15, 40],
+    "episodeStrikes": 5,
+    "quoteDeltaBand": [0.1, 0.9]
+  },
+  "restingCombos": {"perStep": 0.08, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5]},
+  "risk": {"deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 500, "vegaPenaltyPerStep": 200}
+}

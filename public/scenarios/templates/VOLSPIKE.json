@@ -1,43 +1,49 @@
 {
   "id": "VOLSPIKE",
   "title": "Vol spike",
-  "description": "A sharp move mid-game sends implied vol up, then it fades back.",
-  "weight": 1,
-  "underlying": { "symbol": "PSQ", "F0": { "min": 300, "max": 450, "tick": 0.25 }, "futuresTick": 0.25, "futuresHalfSpread": 0.25 },
-  "options": { "strikeStepPct": 0.027, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100 },
-  "time": { "numSteps": 300, "daysAtStart": { "min": 30, "max": 90, "tick": 1 }, "daysPerStep": 0.01, "rate": 0.05 },
-  "openVol": {
-    "atm": { "min": 16, "max": 28, "tick": 0.1 },
-    "skew": { "min": -4, "max": -1.5, "tick": 0.1 },
-    "curv": { "min": 0.4, "max": 1.2, "tick": 0.05 }
+  "description": "A jump mid-game spikes true ATM vol, which then fades back toward the open. Learn to move ATM vol fast.",
+  "weight": 16,
+  "underlying": {
+    "symbol": "PSQ",
+    "F0": {"min": 330, "max": 420, "tick": 0.25},
+    "futuresTick": 0.25,
+    "futuresHalfSpread": 0.25
   },
-  "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
-  "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
+  "options": {"strikeStepPct": 0.027, "numStrikes": 31, "optionTick": 0.05, "multiplier": 100},
+  "time": {"numSteps": 300, "daysAtStart": {"min": 45, "max": 75, "tick": 1}, "daysPerStep": 0.01, "rate": 0.05},
+  "openVol": {
+    "atm": {"min": 16, "max": 26, "tick": 0.1},
+    "skew": {"min": -3.5, "max": -1.5, "tick": 0.1},
+    "curv": {"min": 0.4, "max": 1.0, "tick": 0.05}
+  },
+  "volTicks": {"atm": 0.1, "skew": 0.1, "curv": 0.05},
+  "trueVolStartOffset": {"atm": 0.5, "skew": 0.2, "curv": 0.1},
   "trueVolWaypoints": [
-    { "step": { "min": 130, "max": 170 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
-    { "step": { "min": 220, "max": 260 }, "dAtm": { "min": 0.5, "max": 2 }, "dSkew": { "min": -0.5, "max": 0 } }
+    {"step": {"min": 110, "max": 135}, "dAtm": {"min": -0.3, "max": 0.3}},
+    {"step": {"min": 140, "max": 150}, "dAtm": {"min": 3, "max": 6}, "dSkew": {"min": -1.5, "max": -0.5}},
+    {"step": {"min": 220, "max": 260}, "dAtm": {"min": 0.5, "max": 2}, "dSkew": {"min": -0.5, "max": 0}}
   ],
-  "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
-  "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
+  "trueVolEndNoise": {"atm": 1.5, "skew": 0.5, "curv": 0.2},
+  "trueVolStepNoise": {"atm": 0.03, "skew": 0.01, "curv": 0.005},
   "realizedVol": [
-    { "fromStep": 0, "volDecimal": { "min": 0.14, "max": 0.22 } },
-    { "fromStep": "waypoint0", "volDecimal": { "min": 0.28, "max": 0.4 } }
+    {"fromStep": 0, "volDecimal": {"min": 0.14, "max": 0.2}},
+    {"fromStep": "waypoint1", "volDecimal": {"min": 0.26, "max": 0.36}}
   ],
   "driftPerYear": 0,
-  "jumps": [{ "step": "waypoint0", "pct": { "min": -0.04, "max": -0.015 } }],
-  "playerStart": { "edge": 0.25, "quoteSize": 20 },
+  "jumps": [{"step": "waypoint1", "pct": {"min": -0.035, "max": -0.015}}],
+  "playerStart": {"edge": 0.25, "quoteSize": 20},
   "flow": {
     "ordersPerStep": [
-      { "fromStep": 0, "rate": { "min": 0.5, "max": 0.7 } },
-      { "fromStep": "waypoint0", "rate": { "min": 1.0, "max": 1.4 } }
+      {"fromStep": 0, "rate": {"min": 0.5, "max": 0.7}},
+      {"fromStep": "waypoint1", "rate": {"min": 0.9, "max": 1.2}}
     ],
-    "informedShare": { "min": 0.5, "max": 0.7 },
+    "informedShare": {"min": 0.5, "max": 0.7},
     "informedAggression": 0.05,
     "noiseAggression": 0.4,
-    "sizeDist": { "min": 5, "max": 50 },
-    "spreadShare": 0.3,
-    "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle"],
-    "strikeWeighting": { "type": "gaussianDelta", "width": 0.25 },
+    "sizeDist": {"min": 5, "max": 40},
+    "spreadShare": 0.25,
+    "spreadTypes": ["vertical", "butterfly", "riskReversal", "straddle", "strangle"],
+    "strikeWeighting": {"type": "gaussianDelta", "width": 0.25},
     "otmShare": 0.8
   },
   "competitor": {
@@ -49,6 +55,6 @@
     "episodeStrikes": 5,
     "quoteDeltaBand": [0.1, 0.9]
   },
-  "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5] },
-  "risk": { "deltaLimit": 50, "vegaLimit": 5000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
+  "restingCombos": {"perStep": 0.08, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5]},
+  "risk": {"deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 500, "vegaPenaltyPerStep": 200}
 }

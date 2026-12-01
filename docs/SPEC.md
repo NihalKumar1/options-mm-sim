@@ -1,6 +1,6 @@
 # PSU Quants Options Market-Making Simulator: Design Spec
 
-Status: draft v0.2. Items marked **DECISION** are open. Each one has a *proposed default*, so work can start, but confirm or change them before the milestone that depends on them (see §12).
+Status: v1.0 (M8). Items marked **DECISION** are open. Each one has a *proposed default*, so work can start, but confirm or change them before the milestone that depends on them (see §12).
 
 Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Akuna Capital options market-maker simulator", 2019). We copy the *ideas* (option board, vol controls, position Greeks, combos, live market) and build our own web version.
 
@@ -14,7 +14,7 @@ Inspiration: Akuna Capital's in-house options market-maker trainer (YouTube: "Ak
 - **Club meetings:** ~20 people play the same seed, each on their own clock. Two players on the same seed face exactly the same market; only their own quotes and actions differ.
 - **Super-light leaderboard:** finish a game, type a name, post the score. One board per seed, showing each name's best score. Retries are allowed, and every run can be posted. Nothing is live: no rooms, no sockets, no auto-refresh.
 - **Scoring:** at Game Over, the final P&L is marked against the hidden true vol surface, minus explicit penalties for how long the delta and vega limits were breached.
-- Lives at its own subdomain (proposed `options.psuquants.com`), linked from a new tab page on psuquants.com, the same way `exchange.html` links to `exchange.psuquants.com`.
+- Lives at its own subdomain, `ommsim.psuquants.com` (D6), linked from a new "OMM Sim" tab page on psuquants.com (`options.html`), the same way `exchange.html` links to `exchange.psuquants.com`.
 
 ### Non-goals
 - Anti-cheat of any kind (score verification, action-log uploads, rate limits, one-attempt rules). The leaderboard trusts what the browser posts.
@@ -225,9 +225,18 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 
 ### 4.2 Seeds and scenario generation
 - A **seed** is an integer from **1 to 100**. It's the only thing a player needs to share ("everyone play seed 42").
-- **Scenario templates** live in `public/scenarios/templates/*.json` and are listed in a fixed order in `public/scenarios/index.json`. Each template is a scenario type (e.g. CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE). It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
+- **Scenario templates** live in `public/scenarios/templates/*.json` and are listed in a fixed order in `public/scenarios/index.json`: CALM, VOLSPIKE, SKEWSHIFT, TREND, PICKOFF, COMPETE. Each template is a scenario type with a one-line description shown at Game Over. It has a selection `weight`, fixed fields, and `{min, max}` ranges for anything that should vary by seed (F0, opening vols, realized vol, flow rates, waypoint sizes and timings, end-noise ranges, risk limits...).
 - `generateScenario(seed, templates)` uses `rng = createRng("scenario:" + seed)`. It (1) picks a template by weight, then (2) draws every ranged field. The output is a concrete scenario object (shape in §9). `buildTape` then uses a separate stream, `createRng("tape:" + seed)`, with forks per component.
 - Changing templates, `index.json`, or generation logic changes what every seed means. That requires bumping `engineVersion` (§5.2).
+- **Template library (M8):**
+  - `CALM`: low realized vol, gentle true-vol drift, mostly noise flow.
+  - `VOLSPIKE`: a flat stretch, then a jump in F at the spike waypoint; true ATM jumps +3 to +6 within a few steps (`waypoint1`), realized vol and order rate rise, then ATM fades back toward the open.
+  - `SKEWSHIFT`: ATM stays put while skew steepens by 1.5–3 points, then partly recovers; wider strike weighting so the wings trade.
+  - `TREND`: a steady drift of ±3 to ±5 per year (direction drawn per seed with `choice`, §9.1), about a 4–6% move over the game.
+  - `PICKOFF`: 80–90% informed flow with a larger start offset and true-vol swings.
+  - `COMPETE`: a tighter, bigger competitor (base edge 0.30, size 15) with 4–6 aggressive episodes over 9 strikes.
+  - All share F0 330–420, 45–75 trading days and the same risk limits (delta 25 contracts at $500 per breach step, vega $7,000 per vol point at $200 per step). Weights 20/16/14/22/12/16 give 14/17/18/16/18/17 of seeds 1–100.
+- **Tuning (M8):** `tools/simulate.mjs` (with the bots in `tools/bots.mjs`, Node, no dependencies) plays all 100 seeds with three bots: do-nothing; a sensible bot that moves ATM and skew toward one-sided customer fills (decayed, vega-weighted) and flattens delta when |Δ| > 80% of the limit; and a wrong-vol bot that sets ATM to open ± 3 (up on odd seeds, down on even) at step 0 and hedges like the sensible bot. It reports score distributions per template and checks: the sensible bot beats each of the others on ≥ 95 seeds and has the best median in every template; no seed is degenerate (sensible bot with 0 customer fills or |score| > $250k); the sensible bot's median penalty is 5–30% of its median |pnlTrue|; and do-nothing's median delta penalty is at least 20% of that. Exit code 1 on FAIL.
 - The HUD shows the seed number. The scenario type and description are revealed on the Game Over screen (so the player has to read the market rather than the label). *Tunable if you'd rather show it up front.*
 
 ### 4.3 Actions
@@ -262,7 +271,7 @@ score         = pnlTrue − penalty
 ```
 - `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the opening implied vol plus seeded noise (§3.3.1).
 - **Penalties count time in breach only**, not how far over the limit you are. Being 1 contract over costs the same per step as being 500 over. Breaches are checked once per step, after that step's fills and actions.
-- The limits and per-step penalties come from the scenario template (ranged by seed if desired), e.g. `deltaLimit: 50` contracts, `vegaLimit: $5,000/vol pt`, `deltaPenaltyPerStep: $100`, `vegaPenaltyPerStep: $100`.
+- The limits and per-step penalties come from the scenario template (ranged by seed if desired). Every M8 template uses `deltaLimit: 25` contracts, `vegaLimit: $7,000/vol pt`, `deltaPenaltyPerStep: $500`, `vegaPenaltyPerStep: $200`.
 - **Counts:** `fills` = every player fill (customer, hit, combo, futures). `volume` = option contracts, `qty × Σ|ratio|` over option legs. `futuresVolume` = futures contracts, shown on its own line. `edgeCaptured` = Σ `edgeDollars` over all fills, futures included (§3.11).
 - `pnlOwn` marks the final book at the player's own theo at `F[N]`, `T(N)`.
 - The left Position panel shows live limit bars for |Δ| and |Vega| (amber at 80%, red when breached), each with "breached: X steps · −$Y". The bars use the same preview Greeks as the panel (§3.11); the breach count uses the engine's Greeks after each step.
@@ -341,12 +350,16 @@ GET  /api/leaderboard?seed=42&limit=50
 - **Combo panel:** resting combos (with TTL in steps), then customer spread orders from the last 10 steps ("cust": the limit shows as the bid for a customer buy or the ask for a sell; not tradable). Columns are label, your theo, bid, ask, size, Δ and Vega per spread (board units), and TTL. The bid cell turns red when bid ≥ your theo and the ask cell blue when ask ≤ your theo, using the preview vol. Optional flash (on by default) and sound (off) when a row newly lights. Clicking a row loads it into the ticket.
 - **Spread ticket:** editable legs (strike, type, ratio), the label, theo, Δ and Vega, Buy/Sell, qty, the read-only price, [Trade], [Clear] and [Save]. Trade is enabled only while the ticket holds a live resting combo (editing a leg unlinks it). Saved spreads: the last 7 structures per seed (absolute strikes, de-duplicated) in `localStorage` under `optmm.savedSpreads.<seed>` (try/catch), shown as quick buttons.
 - Display toggle: decimals vs eighths.
+- **Top bar:** every page links to Leaderboard and Manual (from `/play` they open in a new tab so the game isn't lost). Pages share `/favicon.svg`.
+- **Small screens:** below 1280 px wide, `/play` covers the game with a "Use a laptop" notice and a [Continue anyway] button (per page load). The other pages work at any width.
+- **Accessibility:** `:focus-visible` outlines (gold on navy, navy on the silver top bar), `aria-label` on icon-only buttons (vol ▲▼, ×, ✕), a tooltip on every Greek and board column.
+- **Debug overlay:** `/play?seed=N&debug=1` shows a fixed panel with true vs your ATM/skew/curv (and the difference) at the current step, plus a true-ATM vs your-ATM chart (`ui/debug.js`). Off by default, not linked anywhere, no anti-cheat.
 - Colors follow psuquants.com and the exchange's dark navy theme.
 - **Pages:**
-  - `/` (landing): a big **[Start game]** button that picks a random seed 1–100, plus a "or enter seed: [ 42 ] [Go]" box, a how-to-play summary, and a link to the leaderboard.
+  - `/` (landing): a big **[Start game]** button that picks a random seed 1–100, plus a "or enter seed: [ 42 ] [Go]" box, a five-step how-to-play summary linking to the manual, and a link to the leaderboard.
   - `/play?seed=42`: the game. With no seed, it picks a random one and rewrites the URL so the seed is shareable.
   - `/leaderboard?seed=42`: a seed picker (1–100) and the table.
-  - `/manual`: columns, Greeks, rules, scoring.
+  - `/manual`: quick start, every board column and Greek, the vol curve formula, matching rules, your own trades, Game Over scoring and keyboard shortcuts. The Game Over screen links to `/manual#scoring`.
 
 ---
 
@@ -359,17 +372,19 @@ The repo root is the project root.
 ├── README.md
 ├── docs/
 │   ├── SPEC.md                 ← this file
+│   ├── MEETING_NOTES.md        ← how to run a game at a meeting
+│   ├── website/                ← options.html tab page + instructions for the psuquants.com repo
 │   └── milestones/M0…M8.md     ← one Claude Code prompt per milestone
 ├── public/                     ← static frontend (Vercel CDN; served at /)
-│   ├── index.html  play.html  leaderboard.html  manual.html
-│   ├── css/style.css
+│   ├── index.html  play.html  leaderboard.html  manual.html  favicon.svg
+│   ├── css/style.css  play.css  manual.css
 │   ├── js/
 │   │   ├── engine/  prng.js seed.js scenario.js validate.js pricing.js volcurve.js strikes.js state.js
 │   │   │            hash.js market.js truevol.js flow.js competitor.js tape.js queue.js engine.js
 │   │   │            matching.js positions.js trading.js spreads.js scoring.js
 │   │   ├── ui/      board.js controls.js overrides.js riskpanel.js combos.js ticket.js saved.js charts.js hud.js
 │   │   │            orders.js (market-trades ticker) trades.js futures.js game.js seedpick.js gameover.js
-│   │   │            postscore.js storage.js format.js
+│   │   │            postscore.js storage.js format.js debug.js
 │   │   ├── api.js          ← postScore, getLeaderboard (retry with backoff)
 │   │   ├── landing.js
 │   │   ├── leaderboard.js
@@ -379,7 +394,7 @@ The repo root is the project root.
 │       ├── templates/*.json        ← scenario types with {min,max} ranges
 │       └── fixtures/board-test.json← one concrete scenario for M2 and tests
 ├── tests/js/                   ← node --test unit tests for engine (plus api.js retry logic)
-├── tools/simulate.mjs          ← bot runner for tuning all 100 seeds (M8)
+├── tools/simulate.mjs  bots.mjs ← bot runner for tuning all 100 seeds (M8)
 ├── server/                     ← Python package; the Vercel Function
 │   ├── __init__.py  app.py  settings.py  db.py  models.py  scores.py   ← db.py, models.py, scores.py added in M7
 │   ├── requirements.txt        ← full local list (runtime + test)
@@ -391,7 +406,7 @@ The repo root is the project root.
 ---
 
 ## 8. Testing strategy
-- **Engine (Node, `node --test`):** pricing against reference values, put-call parity (`C − P = DF·(F − K)`), finite-difference Greek checks, PRNG reproducibility, scenario generation (same seed → same scenario; all 100 seeds generate valid scenarios), tape determinism (same seed → identical hash; different seeds → different hashes), true-vol end-state within its configured range of the opening surface for all 100 seeds, matching-rule cases, breach-step counting, and Game Over scoring arithmetic.
+- **Engine (Node, `node --test`):** pricing against reference values, put-call parity (`C − P = DF·(F − K)`), finite-difference Greek checks, PRNG reproducibility, scenario generation (same seed → same scenario; all 100 seeds generate valid scenarios), tape determinism (same seed → identical hash; different seeds → different hashes), the six templates and `choice` fields, bot determinism (`tests/js/simulate.test.js`), true-vol end-state within its configured range of the opening surface for all 100 seeds, matching-rule cases, breach-step counting, and Game Over scoring arithmetic.
 - **Server (pytest):** input validation, best-per-name ranking (case-insensitive, ties to the earlier post), engine-version filtering, rank returned from POST, database URL handling, and the server/JS engine-version sync.
 - **Manual QA checklist per milestone** (in each milestone file).
 
@@ -404,6 +419,7 @@ A field is either a fixed value or a range that the seed draws from: `{min, max}
 - A `tick` rounds the draw to that grid (min and max must be on it).
 - `step` and `fromStep` ranges always draw whole numbers.
 - Any other range without a tick stays a raw float.
+- **Choice:** `{"choice": [a, b, …]}` picks one option uniformly per seed (one `rng.int` draw from the scenario stream), then resolves ranges inside it. TREND uses `"driftPerYear": {"choice": [{"min": -5, "max": -3}, {"min": 3, "max": 5}]}`. An empty or non-array choice throws.
 - **Exception:** `flow.sizeDist` is a per-order distribution, so it is *not* resolved; it stays `{min, max}` and `tape.js` draws each order's size from it.
 - Two-number arrays (`ttlSteps`, `episodeSteps`, `quoteDeltaBand`, `halfWidth`) are also per-event `[low, high]` ranges that stay as they are.
 
@@ -420,24 +436,25 @@ The full template files live in `public/scenarios/templates/`.
   "openVol": { "atm": { "min": 16, "max": 28, "tick": 0.1 }, "skew": { "min": -4, "max": -1.5, "tick": 0.1 }, "curv": { "min": 0.4, "max": 1.2, "tick": 0.05 } },
   "trueVolStartOffset": { "atm": 0.5, "skew": 0.2, "curv": 0.1 },
   "trueVolWaypoints": [
-    { "step": { "min": 130, "max": 170 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
+    { "step": { "min": 110, "max": 135 }, "dAtm": { "min": -0.3, "max": 0.3 } },
+    { "step": { "min": 140, "max": 150 }, "dAtm": { "min": 3, "max": 6 }, "dSkew": { "min": -1.5, "max": -0.5 } },
     { "step": { "min": 220, "max": 260 }, "dAtm": { "min": 0.5, "max": 2 }, "dSkew": { "min": -0.5, "max": 0 } }
   ],
   "trueVolEndNoise": { "atm": 1.5, "skew": 0.5, "curv": 0.2 },
   "trueVolStepNoise": { "atm": 0.03, "skew": 0.01, "curv": 0.005 },
-  "realizedVol": [ { "fromStep": 0, "volDecimal": { "min": 0.14, "max": 0.22 } }, { "fromStep": "waypoint0", "volDecimal": { "min": 0.28, "max": 0.4 } } ],
+  "realizedVol": [ { "fromStep": 0, "volDecimal": { "min": 0.14, "max": 0.2 } }, { "fromStep": "waypoint1", "volDecimal": { "min": 0.26, "max": 0.36 } } ],
   "driftPerYear": 0,
-  "jumps": [ { "step": "waypoint0", "pct": { "min": -0.04, "max": -0.015 } } ],
+  "jumps": [ { "step": "waypoint1", "pct": { "min": -0.035, "max": -0.015 } } ],
   "playerStart": { "edge": 0.25, "quoteSize": 20 },
   "volTicks": { "atm": 0.1, "skew": 0.1, "curv": 0.05 },
   "flow": { "...": "see 9.2" },
   "competitor": { "baseEdge": 0.35, "aggressiveEdge": 0.15, "size": 10, "aggressiveEpisodes": 1, "episodeSteps": [15, 40], "episodeStrikes": 5, "quoteDeltaBand": [0.1, 0.9] },
   "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5] },
-  "risk": { "deltaLimit": 50, "vegaLimit": 5000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
+  "risk": { "deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 500, "vegaPenaltyPerStep": 200 }
 }
 ```
 - Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface (missing ones default to 0).
-- A step written as `"waypoint0"` means "the resolved step of the first waypoint", so the jump and the realized-vol change land when the vol spike does.
+- A step written as `"waypointN"` means "the resolved step of waypoint N" (0-based), so the jump and the realized-vol change land when the vol spike does.
 - The end point is always `open + endNoise` (§3.3.1).
 - `realizedVol[].volDecimal` and `driftPerYear` are annualized decimals (0.18 = 18%); `jumps[].pct` is a fraction of F.
 - **Strikes:** the strike step is `F0 × strikeStepPct` snapped to the nearest of {1, 2, 2.5, 5, 10, 20, 25, 50, 100}. The strikes are centered on F0 rounded to that step (exact halves round down, matching `atmStrike`), with `(numStrikes − 1)/2` steps on each side. `numStrikes` must be odd, and the lowest strike must be positive.
@@ -487,9 +504,16 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 
 ## 12. Open decisions (confirm before the listed milestone)
 
-| ID | Decision | Proposed default | Needed by |
-|----|----------|------------------|-----------|
-| D6 | Subdomain | `options.psuquants.com` | M8 |
+No open decisions.
+
+### Settled (M8)
+- **D6:** `ommsim.psuquants.com`, a CNAME at Namecheap (where psuquants.com's DNS lives) to the target Vercel shows under the project's Domains. A path on psuquants.com (`/ommsim` via a proxy rewrite) was considered and rejected: it needs every URL in the sim made relative and edits to the website's routing.
+- **Templates:** the six types and weights in §4.2. VOLSPIKE gained a flat waypoint before the spike, so it spikes instead of ramping from step 0; its jump and regimes reference `waypoint1`. The generator supports `choice` fields (§9.1), used for TREND's drift sign.
+- **Tuning bar** as in §4.2 (`tools/simulate.mjs` PASS). The |score| > $250k cap applies to the sensible bot only: the wrong-vol bot (3 vol points off all game) and do-nothing (up to $210k of penalties) lose more by design.
+- **Risk limits:** delta 25 contracts at $500 per breach step, vega $7,000 per vol point at $200 per step, for every template.
+- **UI:** top-bar nav, small-screen notice with [Continue anyway], focus styles, Greek tooltips, debug overlay (§6). System fonts stay; the psuquants.com look comes from the shared colors.
+- **psuquants.com tab:** `docs/website/options.html` ("OMM Sim"), added to the website repo by hand (`docs/website/README.md`).
+- `engineVersion` is **2**: templates, `index.json` and generation changed what every seed produces.
 
 ### Settled (v0.2)
 - Seeds are 1–100, and a seed alone defines the scenario and everything in it.
@@ -543,7 +567,7 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 - `engineVersion` stays 1: the tape is unchanged, matching is new, and no scores exist before M7.
 
 ### Settled (M3)
-- **Templates and seeds:** `public/scenarios/index.json` is `["CALM", "VOLSPIKE"]`, both with weight 1 (M8 adds the rest and tunes the mix). `engineVersion` stays 1, because no seed produced a game before M3.
+- **Templates and seeds:** `public/scenarios/index.json` was `["CALM", "VOLSPIKE"]`, both with weight 1 (M8 added the rest and tuned the mix). `engineVersion` stays 1, because no seed produced a game before M3.
 - **Ranges:** ranges may carry a `tick`; step fields draw whole numbers; `flow.sizeDist` is exempt from resolution (§9.1).
 - **Strikes:** the strike step snaps to a nice number, and the strikes are centered on F0 (§9.1).
 - **Unit renames:** `realizedVol[].vol` → `volDecimal`, `drift` → `driftPerYear`.

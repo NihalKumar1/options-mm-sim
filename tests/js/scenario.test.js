@@ -16,8 +16,17 @@ function within(x, range) {
   return x >= range.min - 1e-9 && x <= range.max + 1e-9;
 }
 
-test("index.json lists CALM and VOLSPIKE, and each template's id matches", () => {
-  assert.deepEqual(templates.map((t) => t.id), ["CALM", "VOLSPIKE"]);
+const TEMPLATE_IDS = ["CALM", "VOLSPIKE", "SKEWSHIFT", "TREND", "PICKOFF", "COMPETE"];
+
+test("index.json lists the six templates in a fixed order, and each template's id matches", () => {
+  assert.deepEqual(templates.map((t) => t.id), TEMPLATE_IDS);
+});
+
+test("every template has a title and a one-line description", () => {
+  for (const t of templates) {
+    assert.ok(t.title.length > 0, t.id);
+    assert.ok(t.description.length > 20 && !/[\r\n]/.test(t.description), t.id);
+  }
 });
 
 test("same seed gives a deep-equal scenario", () => {
@@ -39,10 +48,11 @@ test("all 100 seeds produce valid scenarios stamped with seed, template and vers
   });
 });
 
-test("both templates get picked across the 100 seeds", () => {
-  const picked = new Set(scenarios.map((s) => s.templateId));
-  assert.ok(picked.has("CALM"));
-  assert.ok(picked.has("VOLSPIKE"));
+test("every template gets picked at least 10 times across the 100 seeds", () => {
+  for (const id of TEMPLATE_IDS) {
+    const count = scenarios.filter((s) => s.templateId === id).length;
+    assert.ok(count >= 10, `${id} picked ${count} times`);
+  }
 });
 
 test("different seeds give different scenarios", () => {
@@ -69,15 +79,33 @@ test("drawn values stay inside their ranges and land on their ticks", () => {
   }
 });
 
-test("step references resolve to the first waypoint's step", () => {
+test("VOLSPIKE step references resolve to the spike waypoint's step", () => {
   const spikes = scenarios.filter((s) => s.templateId === "VOLSPIKE");
   assert.ok(spikes.length > 0);
   for (const s of spikes) {
-    const step = s.trueVolWaypoints[0].step;
+    const step = s.trueVolWaypoints[1].step;
     assert.equal(s.jumps[0].step, step);
     assert.equal(s.realizedVol[1].fromStep, step);
     assert.equal(s.flow.ordersPerStep[1].fromStep, step);
   }
+});
+
+test("TREND draws a drift of 3 to 5 per year, up on some seeds and down on others", () => {
+  const trends = scenarios.filter((s) => s.templateId === "TREND");
+  assert.ok(trends.length > 0);
+  for (const s of trends) assert.ok(Math.abs(s.driftPerYear) >= 3 && Math.abs(s.driftPerYear) <= 5, `${s.driftPerYear}`);
+  assert.ok(trends.some((s) => s.driftPerYear > 0));
+  assert.ok(trends.some((s) => s.driftPerYear < 0));
+});
+
+test("a choice field picks one of its options and resolves ranges inside it", () => {
+  const template = clone(byId.CALM);
+  template.driftPerYear = { choice: [{ min: -2, max: -1 }, 7] };
+  const drifts = ALL_SEEDS.map((seed) => generateScenario(seed, [template]).driftPerYear);
+  assert.ok(drifts.includes(7));
+  assert.ok(drifts.some((d) => d >= -2 && d <= -1));
+  assert.ok(drifts.every((d) => d === 7 || (d >= -2 && d <= -1)));
+  assert.deepEqual(generateScenario(5, [template]), generateScenario(5, [template]));
 });
 
 test("flow.sizeDist stays a per-order {min, max} range", () => {
@@ -138,6 +166,8 @@ test("malformed templates throw clear errors", () => {
   assert.throws(() => generateScenario(1, mutated((t) => { t.flow.spreadTypes = ["calendar"]; })), /unknown spread type "calendar"/);
   assert.throws(() => generateScenario(1, mutated((t) => { t.time.daysAtStart = 2; })), /must not expire before the last step/);
   assert.throws(() => generateScenario(1, []), /non-empty array/);
+  assert.throws(() => generateScenario(1, mutated((t) => { t.driftPerYear = { choice: [] }; })), /VOLSPIKE: driftPerYear: choice must be a non-empty array/);
+  assert.throws(() => generateScenario(1, mutated((t) => { t.driftPerYear = { choice: 3 }; })), /choice must be a non-empty array/);
 });
 
 test("generateScenario rejects bad seeds", () => {

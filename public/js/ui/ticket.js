@@ -55,6 +55,7 @@ export function createTicket(root, { seed, strikes, dispatch, onChange }) {
   const legBody = el("tbody");
   legTable.append(legHead, legBody);
   const summary = el("p", "ticket-summary mono");
+  summary.title = "Per 1 spread at your vol: theo in points, Δ in contracts, Vega in points per vol point";
 
   const buyBtn = button("Buy", "buy", "Buy the spread at the combo's ask");
   const sellBtn = button("Sell", "sell", "Sell the spread at the combo's bid");
@@ -116,6 +117,7 @@ export function createTicket(root, { seed, strikes, dispatch, onChange }) {
       else editLeg(index, { ratio: parsed });
     });
     const remove = button("✕", "ticket-remove", "Remove this leg");
+    remove.setAttribute("aria-label", "Remove this leg");
     remove.addEventListener("click", () => setLegs(legs.filter((_, i) => i !== index)));
     for (const node of [strike, type, ratio, remove]) {
       const td = el("td");

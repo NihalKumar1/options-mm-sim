@@ -5,7 +5,7 @@ import { validateScenario } from "./validate.js";
 
 export { validateScenario };
 
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;
 
 const STEP_KEYS = new Set(["step", "fromStep"]);
 const EXEMPT_PATHS = new Set(["flow.sizeDist"]);
@@ -19,6 +19,16 @@ function isPlainObject(value) {
 
 function isRange(value) {
   return isPlainObject(value) && "min" in value && "max" in value && Object.keys(value).every((key) => RANGE_KEYS.has(key));
+}
+
+function isChoice(value) {
+  return isPlainObject(value) && Object.keys(value).length === 1 && "choice" in value;
+}
+
+function drawChoice(value, path, rng, fail) {
+  const options = value.choice;
+  if (!Array.isArray(options) || options.length === 0) fail(`${path}: choice must be a non-empty array`);
+  return options[rng.int(0, options.length - 1)];
 }
 
 function onGrid(x, tick) {
@@ -43,6 +53,7 @@ function drawRange(range, path, key, rng, fail) {
 }
 
 function resolveRanges(value, path, key, rng, fail) {
+  if (isChoice(value)) return resolveRanges(drawChoice(value, path, rng, fail), path, key, rng, fail);
   if (isRange(value) && !EXEMPT_PATHS.has(path)) return drawRange(value, path, key, rng, fail);
   if (Array.isArray(value)) return value.map((item, i) => resolveRanges(item, `${path}[${i}]`, null, rng, fail));
   if (isPlainObject(value)) {
