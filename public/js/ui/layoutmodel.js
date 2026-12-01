@@ -6,8 +6,8 @@ export const MIN_HEIGHT_FR = 0.06;
 export const DEFAULT_LAYOUT = Object.freeze({
   columns: [
     { widthFr: 0.3, tiles: [{ id: "smile", heightFr: 0.54 }, { id: "risk", heightFr: 0.29 }, { id: "controls", heightFr: 0.17 }] },
-    { widthFr: 0.5, tiles: [{ id: "board", heightFr: 0.62 }, { id: "combos", heightFr: 0.38 }] },
-    { widthFr: 0.2, tiles: [{ id: "futures", heightFr: 0.28 }, { id: "trades", heightFr: 0.24 }, { id: "ticker", heightFr: 0.24 }, { id: "history", heightFr: 0.24 }] },
+    { widthFr: 0.5, tiles: [{ id: "board", heightFr: 0.35 }, { id: "trades", heightFr: 0.4 }, { id: "combos", heightFr: 0.25 }] },
+    { widthFr: 0.2, tiles: [{ id: "futures", heightFr: 0.12 }, { id: "ticker", heightFr: 0.52 }, { id: "history", heightFr: 0.36 }] },
   ],
 });
 

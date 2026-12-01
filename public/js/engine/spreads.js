@@ -115,6 +115,17 @@ export function spreadGreeks(spread, rows) {
   return greeks;
 }
 
+export function spreadSkewPerSkewPt(spread, rows, volShiftPtsByStrike) {
+  requireLegs(spread?.legs);
+  const byStrike = new Map(rows.map((row) => [row.strike, row]));
+  return spread.legs.reduce((sum, leg) => {
+    const row = byStrike.get(leg.strike);
+    const shiftPts = volShiftPtsByStrike.get(leg.strike);
+    if (!row || shiftPts === undefined) throw new Error(`no board row for a spread leg at strike ${leg.strike}`);
+    return sum + leg.ratio * row[leg.type].vegaPerVolPt * shiftPts;
+  }, 0);
+}
+
 function isPrice(x) {
   return x !== null && x !== undefined && Number.isFinite(x);
 }

@@ -1,4 +1,4 @@
-import { comboAlert, spreadTheo, spreadGreeks } from "../engine/spreads.js";
+import { comboAlert, spreadTheo, spreadGreeks, spreadSkewPerSkewPt } from "../engine/spreads.js";
 import { formatPrice, formatFixed } from "./format.js";
 
 const COLUMNS = [
@@ -9,6 +9,7 @@ const COLUMNS = [
   ["Size", "Contracts (spreads) available"],
   ["Δ", "Delta per spread, in contracts"],
   ["Vega", "Vega per spread: points per vol point"],
+  ["Skew", "Skew exposure per spread: points per 1.0 skew point of steepening (the skew ▲ direction). Positive gains when put skew steepens"],
   ["TTL", "Steps left before the quote expires"],
 ];
 
@@ -49,7 +50,7 @@ function tradable(cell, side, tr, onTrade) {
 function buildRow(onTrade) {
   const tr = el("tr", "resting");
   const cells = {};
-  for (const name of ["label", "theo", "bid", "ask", "size", "delta", "vega", "ttl"]) {
+  for (const name of ["label", "theo", "bid", "ask", "size", "delta", "vega", "skew", "ttl"]) {
     cells[name] = el("td", `c-${name}`);
     tr.append(cells[name]);
   }
@@ -107,7 +108,7 @@ export function createComboPanel(root, { onTrade }) {
     }
   }
 
-  function updateRow(view, entry, rows, priceMode) {
+  function updateRow(view, entry, rows, priceMode, skewShiftPtsByStrike) {
     const theo = spreadTheo(entry.spread, rows);
     const greeks = spreadGreeks(entry.spread, rows);
     const alert = comboAlert(entry, theo);
@@ -122,6 +123,7 @@ export function createComboPanel(root, { onTrade }) {
     setText(cells.size, String(entry.size));
     setText(cells.delta, formatFixed(greeks.delta, 2));
     setText(cells.vega, formatFixed(greeks.vegaPerVolPt, 2));
+    setText(cells.skew, formatFixed(spreadSkewPerSkewPt(entry.spread, rows, skewShiftPtsByStrike), 2));
     setText(cells.ttl, entry.ttl);
     cells.bid.classList.toggle("alert-red", alert.red);
     cells.ask.classList.toggle("alert-blue", alert.blue);
@@ -130,7 +132,7 @@ export function createComboPanel(root, { onTrade }) {
     return newlyLit;
   }
 
-  function update({ combos, rows, priceMode }) {
+  function update({ combos, rows, priceMode, skewShiftPtsByStrike }) {
     const entries = entriesFrom(combos);
     const keys = new Set(entries.map((entry) => entry.key));
     for (const [key, view] of views) {
@@ -148,7 +150,7 @@ export function createComboPanel(root, { onTrade }) {
       }
       view.tr.entry = entry;
       if (tbody.children[index] !== view.tr) tbody.insertBefore(view.tr, tbody.children[index] ?? null);
-      if (updateRow(view, entry, rows, priceMode)) {
+      if (updateRow(view, entry, rows, priceMode, skewShiftPtsByStrike)) {
         lit = true;
         if (flash.input.checked) restartAnimation(view.tr, "alert-flash");
       }

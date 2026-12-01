@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   vertical, butterfly, riskReversal, straddle, strangle, single, custom,
-  spreadLabel, spreadTheo, spreadGreeks, comboAlert,
+  spreadLabel, spreadTheo, spreadGreeks, spreadSkewPerSkewPt, comboAlert,
 } from "../../public/js/engine/spreads.js";
 import { initPlayerState, quoteBoard } from "../../public/js/engine/state.js";
+import { steepenNodeBumpsPts, steepenVolShiftPtsByStrike } from "../../public/js/engine/nodecurve.js";
 import { buildStrikes } from "../../public/js/engine/strikes.js";
 import { tYearsFromDays, black76 } from "../../public/js/engine/pricing.js";
 import { generateScenario } from "../../public/js/engine/scenario.js";
@@ -103,4 +104,35 @@ test("comboAlert: red when bid ≥ theo, blue when ask ≤ theo, equality lights
   assert.deepEqual(comboAlert({ bid: 1.1, ask: null }, 1.0), { red: true, blue: false });
   assert.deepEqual(comboAlert({ bid: -0.4, ask: -0.1 }, -0.05), { red: false, blue: true });
   assert.deepEqual(comboAlert({ bid: -0.4, ask: -0.1 }, -0.5), { red: true, blue: false });
+});
+
+test("spreadSkewPerSkewPt is Σ ratio · vegaPerVolPt · vol-point shift per leg", () => {
+  const shifts = steepenVolShiftPtsByStrike(player.nodeVolPts, tYears, F, strikes);
+  const spread = custom([leg(350, "put", 2), leg(370, "call", -3), leg(400, "call", 1)]);
+  const expected = 2 * rowAt(350).put.vegaPerVolPt * shifts.get(350) - 3 * rowAt(370).call.vegaPerVolPt * shifts.get(370) + rowAt(400).call.vegaPerVolPt * shifts.get(400);
+  close(spreadSkewPerSkewPt(spread, rows, shifts), expected);
+  assert.throws(() => spreadSkewPerSkewPt(single("call", 371), rows, shifts), /no board row/);
+});
+
+test("skew exposure sign: long put / short call gains on a steepen, the tape's RR (long call / short put) loses, a straddle is near zero", () => {
+  const shifts = steepenVolShiftPtsByStrike(player.nodeVolPts, tYears, F, strikes);
+  const longPutShortCall = custom([leg(350, "put", 1), leg(390, "call", -1)]);
+  assert.ok(spreadSkewPerSkewPt(longPutShortCall, rows, shifts) > 0);
+  assert.ok(spreadSkewPerSkewPt(riskReversal(350, 390), rows, shifts) < 0);
+  const atm = strikes.reduce((best, K) => (Math.abs(K - F) < Math.abs(best - F) ? K : best));
+  const straddleSkew = spreadSkewPerSkewPt(straddle(atm), rows, shifts);
+  const rrSkew = spreadSkewPerSkewPt(longPutShortCall, rows, shifts);
+  assert.ok(Math.abs(straddleSkew) < 0.1 * rrSkew, `straddle ${straddleSkew} vs RR ${rrSkew}`);
+});
+
+test("unit: spreadSkewPerSkewPt is the theo change in points per 1.0 skew point of steepening", () => {
+  const spread = custom([leg(350, "put", 1), leg(390, "call", -1)]);
+  const theoAt = (s) => {
+    const bumps = steepenNodeBumpsPts(player.nodeVolPts, tYears, s);
+    const bumpedRows = quoteBoard({ ...player, nodeVolPts: player.nodeVolPts.map((pts, i) => pts + bumps[i]) }, F, tYears, r, strikes, tick);
+    return spreadTheo(spread, bumpedRows);
+  };
+  const centralPerSkewPt = (theoAt(0.01) - theoAt(-0.01)) / 0.02;
+  const exposure = spreadSkewPerSkewPt(spread, rows, steepenVolShiftPtsByStrike(player.nodeVolPts, tYears, F, strikes));
+  assert.ok(Math.abs(centralPerSkewPt / exposure - 1) < 0.02, `${centralPerSkewPt} vs ${exposure}`);
 });

@@ -1,10 +1,10 @@
-import { formatFixed, formatDollars } from "./format.js";
+import { formatFixed, formatSigned, formatDollars, formatSignedDollars } from "./format.js";
 import { penaltyDollars } from "../engine/scoring.js";
 
 const AMBER_FRACTION = 0.8;
 const LIMITS = [
-  { greek: "deltaContracts", limit: "deltaLimit", steps: "deltaBreachSteps", penalty: "penaltyDelta", label: "|Δ|", format: (x) => formatFixed(x, 1) },
-  { greek: "vegaDollarsPerVolPt", limit: "vegaLimit", steps: "vegaBreachSteps", penalty: "penaltyVega", label: "|Vega|", format: formatDollars },
+  { greek: "deltaContracts", limit: "deltaLimit", steps: "deltaBreachSteps", penalty: "penaltyDelta", label: "Δ", title: "Delta in contracts vs the ± delta limit", format: (x) => formatFixed(x, 1), formatSigned: (x) => formatSigned(x, 1) },
+  { greek: "vegaDollarsPerVolPt", limit: "vegaLimit", steps: "vegaBreachSteps", penalty: "penaltyVega", label: "Vega", title: "Vega in $ per vol point vs the ± vega limit", format: formatDollars, formatSigned: formatSignedDollars },
 ];
 
 const ROWS = [
@@ -67,6 +67,7 @@ function createLimitBar(parent, spec) {
   const head = div("limit-head");
   const name = document.createElement("span");
   name.textContent = spec.label;
+  head.title = spec.title;
   const value = document.createElement("span");
   value.className = "mono";
   head.append(name, value);
@@ -79,10 +80,11 @@ function createLimitBar(parent, spec) {
   parent.append(wrap);
 
   function update(risk, breaches, limits, penalties) {
-    const magnitude = Math.abs(risk[spec.greek]);
+    const signedValue = risk[spec.greek];
+    const magnitude = Math.abs(signedValue);
     const limit = limits[spec.limit];
     const fraction = magnitude / limit;
-    value.textContent = `${spec.format(magnitude)} / ${spec.format(limit)}`;
+    value.textContent = `${spec.formatSigned(signedValue)} / ±${spec.format(limit)}`;
     fill.style.width = `${Math.min(fraction, 1) * 100}%`;
     wrap.classList.toggle("breached", magnitude > limit);
     wrap.classList.toggle("warn", magnitude <= limit && fraction >= AMBER_FRACTION);

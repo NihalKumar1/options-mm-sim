@@ -10,6 +10,7 @@ export const NODES = [
 ];
 
 export const NODE_COUNT = NODES.length;
+export const SKEW_MONEYNESS_UNIT = 0.1;
 const INNER = [2, 3];
 const INIT_PASSES = 4;
 const VOL_FLOOR_PTS = 1.0;
@@ -110,6 +111,18 @@ export function nodesFromQuadratic(curvePts, tYears) {
     volDecimal = placementVolDecimal(nodeVolPts);
   }
   return nodeVolPts;
+}
+
+export function steepenNodeBumpsPts(nodeVolPts, tYears, steepenSkewPts) {
+  if (!Number.isFinite(steepenSkewPts)) throw new Error(`steepenSkewPts must be finite, got ${steepenSkewPts}`);
+  return nodeLogMoneyness(nodeVolPts, tYears).map((x) => (-steepenSkewPts * x) / SKEW_MONEYNESS_UNIT);
+}
+
+export function steepenVolShiftPtsByStrike(nodeVolPts, tYears, F, strikes) {
+  const bumps = steepenNodeBumpsPts(nodeVolPts, tYears, 1);
+  const before = nodeCurve(nodeVolPts, tYears);
+  const after = nodeCurve(nodeVolPts.map((pts, i) => pts + bumps[i]), tYears);
+  return new Map(strikes.map((K) => [K, (after(K, F) - before(K, F)) * 100]));
 }
 
 export function bumpNode(nodeVolPts, node, deltaPts) {

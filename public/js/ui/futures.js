@@ -19,7 +19,7 @@ function parseQty(text) {
 export function createFuturesBox(root, { scenario, dispatch }) {
   const { underlying } = scenario;
   root.replaceChildren();
-  const market = el("p", "futures-market mono");
+  const market = el("span", "futures-market");
   const qtyInput = el("input", "futures-qty");
   qtyInput.type = "number";
   qtyInput.min = "1";
@@ -44,10 +44,12 @@ export function createFuturesBox(root, { scenario, dispatch }) {
   buy.addEventListener("click", () => dispatch({ type: "tradeFutures", payload: { side: "buy", qty } }));
   sell.addEventListener("click", () => dispatch({ type: "tradeFutures", payload: { side: "sell", qty } }));
   flatten.addEventListener("click", () => dispatch({ type: "flattenDelta" }));
-  const row = el("div", "button-row futures-row");
+  const row = el("div", "futures-row");
   row.append(qtyLabel, buy, sell, flatten);
-  const position = el("p", "futures-position mono");
-  root.append(market, row, position);
+  const position = el("span", "futures-position");
+  const line = el("p", "futures-line mono");
+  line.append(market, position);
+  root.append(line, row);
 
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
@@ -59,8 +61,8 @@ export function createFuturesBox(root, { scenario, dispatch }) {
   function update({ F, futuresPosition, deltaContracts }) {
     const bid = futuresPrice(F, "sell", underlying);
     const ask = futuresPrice(F, "buy", underlying);
-    market.textContent = `${underlying.symbol}  ${formatFixed(bid, 2)} / ${formatFixed(ask, 2)}`;
-    position.textContent = `Position ${futuresPosition} · Δ ${formatFixed(deltaContracts, 1)}`;
+    market.textContent = `${underlying.symbol} ${formatFixed(bid, 2)} / ${formatFixed(ask, 2)}`;
+    position.textContent = ` · Pos ${futuresPosition} · Δ ${formatFixed(deltaContracts, 1)}`;
   }
 
   return { update };

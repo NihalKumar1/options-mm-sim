@@ -38,7 +38,7 @@
         <li>Press <strong>Start</strong>. Your bids and offers go live on every strike around your vol curve, and the clock runs to the end (there is no pause).</li>
         <li>Read the fills: getting <strong>lifted</strong> on your offers means your vol is too low there; getting <strong>hit</strong> on your bids means it's too high. Tick the matching part of the curve with the ▲ / ▼ buttons under the smile, or move the whole curve with the big ▲ / ▼ on the chart.</li>
         <li>Keys <kbd>1</kbd>–<kbd>6</kbd> raise the six points of the curve (5Δ put to 5Δ call) and <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower them. <kbd>↑</kbd> / <kbd>↓</kbd> move the whole curve.</li>
-        <li>Keep |Δ| and |Vega| inside the limit bars. <kbd>F</kbd> flattens delta with futures. Every step over a limit costs a penalty.</li>
+        <li>Keep Δ and Vega inside the ± limit bars. <kbd>F</kbd> flattens delta with futures. Every step over a limit costs a penalty.</li>
         <li>At Game Over your book is marked at the hidden true vol. Post your score and compare it on that seed's leaderboard.</li>
       </ol>
     </section>
@@ -87,6 +87,7 @@
         <li>Between points the curve is a smooth curve that never overshoots; past the 5Δ points it carries on in a straight line. A press on one point only changes the curve between its two neighbors.</li>
         <li>The ▲ buttons above the numbers raise a point and the ▼ buttons below lower it. Keys <kbd>1</kbd>–<kbd>6</kbd> raise, <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower. The tick box above the smile sets how far one press moves a point.</li>
         <li>To move the whole curve, use the big ▲ / ▼ on the right of the smile chart, or <kbd>↑</kbd> / <kbd>↓</kbd>. Each press moves all six points by one tick. Points 3 and 4 (the 40Δ) set the ATM vol.</li>
+        <li>To tilt the curve, use the <strong>Skew ▲ / ▼</strong> row under the point buttons. ▲ steepens put skew (puts up, calls down) and ▼ flattens it. One click of <em>s</em> skew points moves each point by <code>s · ln(F/K) / 0.10</code> vol points at its strike, the same units as the hidden curve's skew: the 5Δ wings move most and ATM barely moves. The skew row has its own tick box (default 0.10) and no keyboard shortcut.</li>
         <li>The curve starts at the opening market. With negative skew, low strikes (OTM puts) carry higher vol.</li>
         <li>Prices are Black-76 on the future: <code>Call = e<sup>−rT</sup>(F·N(d1) − K·N(d2))</code>, <code>d1 = (ln(F/K) + ½σ²T)/(σ√T)</code>, <code>d2 = d1 − σ√T</code>, with T in years of 252 trading days.</li>
       </ul>
@@ -106,7 +107,7 @@
           <tr><td>Futures</td><td>Your futures position in contracts.</td></tr>
         </tbody>
       </table>
-      <p>The <strong>limit bars</strong> show |Δ| and |Vega| against their limits (amber at 80%, red when breached), with the steps spent in breach so far and the penalty they have cost.</p>
+      <p>The <strong>limit bars</strong> show your signed Δ and Vega against their ± limits, e.g. <code>Δ −12.3 / ±25.0</code>. The bar fills by size either way (amber at 80%, red when breached), with the steps spent in breach so far and the penalty they have cost.</p>
     </section>
 
     <section id="matching">
@@ -128,7 +129,7 @@
         <li><strong>Click sizes:</strong> the <strong>L-click</strong> and <strong>R-click</strong> boxes in the top bar set how many contracts one left click and one right click trade (defaults 10 and 1, remembered in this browser). A click trades up to that size, or whatever is left if less.</li>
         <li><strong>Competitor quotes:</strong> left-click or right-click a dimmed competitor price on the board to trade at that price. Clicking a bid sells; clicking an ask buys.</li>
         <li><strong>Futures:</strong> Buy/Sell N contracts at the futures bid/ask (F rounded to the 0.25 tick, ± one tick). <strong>Flatten Δ</strong> (<kbd>F</kbd>) trades the futures that bring your delta nearest zero.</li>
-        <li><strong>Combos:</strong> the Combos panel lists resting spread quotes from other traders, with your theo, Δ and Vega per spread and the steps left. Click a combo's <strong>bid to sell</strong> the spread or its <strong>ask to buy</strong> it (left or right click, using your click sizes). A bid at or above your theo turns red; an ask at or below your theo turns blue.</li>
+        <li><strong>Combos:</strong> the Combos panel lists resting spread quotes from other traders, with your theo, Δ, Vega and <strong>Skew</strong> per spread and the steps left. Skew is how many points the spread gains per 1.0 skew point of steepening (the Skew ▲ direction); a long-put, short-call risk reversal is positive. Click a combo's <strong>bid to sell</strong> the spread or its <strong>ask to buy</strong> it (left or right click, using your click sizes). A bid at or above your theo turns red; an ask at or below your theo turns blue.</li>
         <li><strong>Edge captured</strong> on a fill (trade list) is how far the price was from your theo, in $: positive is good.</li>
       </ul>
     </section>

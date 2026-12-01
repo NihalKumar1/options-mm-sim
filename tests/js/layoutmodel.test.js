@@ -16,12 +16,12 @@ function assertWellFormed(layout) {
   for (const column of layout.columns) close(sum(column.tiles.map((t) => t.heightFr)), 1);
 }
 
-test("the default layout holds every tile once in today's three columns, with fractions summing to 1", () => {
+test("the default layout holds every tile once in three columns, with fractions summing to 1", () => {
   assertWellFormed(DEFAULT_LAYOUT);
   assert.deepEqual(ids(DEFAULT_LAYOUT), [
     ["smile", "risk", "controls"],
-    ["board", "combos"],
-    ["futures", "trades", "ticker", "history"],
+    ["board", "trades", "combos"],
+    ["futures", "ticker", "history"],
   ]);
   const copy = defaultLayout();
   copy.columns[0].widthFr = 0.9;
@@ -64,8 +64,8 @@ test("moveTile moves a tile into another column at the given index", () => {
   assertWellFormed(moved);
   assert.deepEqual(ids(moved), [
     ["smile", "futures", "risk", "controls"],
-    ["board", "combos"],
-    ["trades", "ticker", "history"],
+    ["board", "trades", "combos"],
+    ["ticker", "history"],
   ]);
   close(moved.columns[0].tiles[1].heightFr, 0.25);
   assert.deepEqual(findTile(moved, "futures"), { column: 0, index: 1 });
@@ -113,8 +113,9 @@ test("resizeColumns moves one boundary and clamps both sides at the minimum widt
 
 test("resizeTiles moves one boundary in a column and clamps at the minimum height", () => {
   const taller = resizeTiles(defaultLayout(), 1, 0, 0.1);
-  close(taller.columns[1].tiles[0].heightFr, 0.72);
-  close(taller.columns[1].tiles[1].heightFr, 0.28);
+  close(taller.columns[1].tiles[0].heightFr, 0.45);
+  close(taller.columns[1].tiles[1].heightFr, 0.3);
+  close(taller.columns[1].tiles[2].heightFr, 0.25);
   const clamped = resizeTiles(defaultLayout(), 0, 0, -5);
   close(clamped.columns[0].tiles[0].heightFr, MIN_HEIGHT_FR);
   assertWellFormed(clamped);
