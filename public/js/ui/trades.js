@@ -38,8 +38,6 @@ function fillRow(fill, timeOf) {
 
 export function createTradeList(root, { timeOf }) {
   root.replaceChildren();
-  const title = document.createElement("h2");
-  title.textContent = "Your trades";
   const summary = document.createElement("p");
   summary.className = "muted trades-summary mono";
   const notice = document.createElement("p");
@@ -59,7 +57,7 @@ export function createTradeList(root, { timeOf }) {
   head.append(headRow);
   const body = document.createElement("tbody");
   table.append(head, body);
-  root.append(title, summary, notice, table);
+  root.append(summary, notice, table);
 
   let count = 0;
   let edgeTotal = 0;

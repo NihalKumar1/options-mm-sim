@@ -22,7 +22,7 @@ export function formatClock(ms) {
   return `${minutes}:${seconds}`;
 }
 
-export function createHud(root, { seed, scenario, msPerStep, onStart, onReset, onResults }) {
+export function createHud(root, { seed, scenario, msPerStep, onStart, onReset, onResults, onResetLayout, clickSizesEl }) {
   const { numSteps } = scenario.time;
   const futuresTick = scenario.underlying.futuresTick;
   root.replaceChildren();
@@ -41,8 +41,11 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onReset, o
   const startBtn = el("button", "primary", "Start");
   const resetBtn = el("button", "", "Reset");
   const resultsBtn = el("button", "primary", "Results");
+  const layoutBtn = el("button", "layout-reset", "Reset layout");
   resultsBtn.hidden = true;
-  for (const btn of [startBtn, resetBtn, resultsBtn]) btn.type = "button";
+  for (const btn of [startBtn, resetBtn, resultsBtn, layoutBtn]) btn.type = "button";
+  layoutBtn.title = "Put every panel back where it started. Drag a panel's title bar to move it; drag the gaps between panels to resize.";
+  layoutBtn.addEventListener("click", onResetLayout);
   resultsBtn.title = "Show the Game Over results again";
   startBtn.title = "Start the clock. It runs to the end once started.";
   resetBtn.title = "Restart this seed from the beginning";
@@ -51,7 +54,7 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onReset, o
   resultsBtn.addEventListener("click", onResults);
   const status = el("span", "hud-status");
   const buttons = el("span", "hud-buttons");
-  buttons.append(resultsBtn, startBtn, resetBtn, status);
+  buttons.append(clickSizesEl, layoutBtn, resultsBtn, startBtn, resetBtn, status);
 
   root.append(seedItem.wrap, stepItem.wrap, clockItem.wrap, fItem.wrap, dteItem.wrap, rItem.wrap, buttons);
 

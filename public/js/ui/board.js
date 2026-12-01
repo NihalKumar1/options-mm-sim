@@ -10,15 +10,15 @@ const CALL_COLUMNS = [
   { key: "gamma", label: "Γ", title: "Gamma: delta change per 1 point of F", kind: "greek", digits: 4 },
   { key: "volPts", label: "Vol", title: "Your vol at this strike, in vol points", kind: "greek", digits: 2 },
   { key: "delta", label: "Δ", title: "Delta per contract", kind: "greek", digits: 2 },
-  { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid; click it to hit it", kind: "bid" },
-  { key: "theo", label: "Theo", title: "Your theo from your vol curve. Click to add to the spread ticket", kind: "theo" },
-  { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer; click it to lift it", kind: "ask" },
+  { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid: left-click or right-click to sell that many (your click sizes)", kind: "bid" },
+  { key: "theo", label: "Theo", title: "Your theo from your vol curve", kind: "theo" },
+  { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer: left-click or right-click to buy that many (your click sizes)", kind: "ask" },
 ];
 
 const PUT_COLUMNS = [
-  { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid; click it to hit it", kind: "bid" },
-  { key: "theo", label: "Theo", title: "Your theo from your vol curve. Click to add to the spread ticket", kind: "theo" },
-  { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer; click it to lift it", kind: "ask" },
+  { key: "bid", label: "Bid", title: "Your bid: theo minus edge, rounded down to the tick. Dimmed italic = the competitor's better bid: left-click or right-click to sell that many (your click sizes)", kind: "bid" },
+  { key: "theo", label: "Theo", title: "Your theo from your vol curve", kind: "theo" },
+  { key: "ask", label: "Ask", title: "Your ask: theo plus edge, rounded up to the tick. Dimmed italic = the competitor's better offer: left-click or right-click to buy that many (your click sizes)", kind: "ask" },
   { key: "delta", label: "Δ", title: "Delta per contract", kind: "greek", digits: 2 },
   { key: "vegaPerVolPt", label: "Vega", title: "Vega: points per 1 vol point", kind: "greek", digits: 2 },
 ];
@@ -54,7 +54,7 @@ function buildHead(thead) {
   thead.append(groups, labels);
 }
 
-function sideCells(tr, columns, type, strike, { onCompetitorClick, onTheoClick }) {
+function sideCells(tr, columns, type, onCompetitorClick) {
   const cells = {};
   const targets = { bid: null, ask: null };
   for (const column of columns) {
@@ -62,12 +62,12 @@ function sideCells(tr, columns, type, strike, { onCompetitorClick, onTheoClick }
     const group = BID_KINDS.includes(column.kind) ? "bid" : ASK_KINDS.includes(column.kind) ? "ask" : null;
     if (group) {
       td.addEventListener("click", () => {
-        if (targets[group]) onCompetitorClick(targets[group]);
+        if (targets[group]) onCompetitorClick(targets[group], "left");
       });
-    }
-    if (column.kind === "theo") {
-      td.title = "Click to add this option to the spread ticket";
-      td.addEventListener("click", () => onTheoClick({ strike, type }));
+      td.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        if (targets[group]) onCompetitorClick(targets[group], "right");
+      });
     }
     tr.append(td);
     cells[column.key] = td;
@@ -75,18 +75,18 @@ function sideCells(tr, columns, type, strike, { onCompetitorClick, onTheoClick }
   return { cells, targets };
 }
 
-export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick, onTheoClick }) {
+export function createBoard(tableEl, strikes, { onStrikeMenu, onCompetitorClick }) {
   tableEl.replaceChildren();
   const thead = el("thead");
   buildHead(thead);
   const tbody = el("tbody");
   const rows = strikes.map((strike) => {
     const tr = el("tr");
-    const call = sideCells(tr, CALL_COLUMNS, "call", strike, { onCompetitorClick, onTheoClick });
+    const call = sideCells(tr, CALL_COLUMNS, "call", onCompetitorClick);
     const strikeCell = el("td", "col-strike", String(strike));
     const tposCell = el("td", "col-tpos");
     tr.append(strikeCell, tposCell);
-    const put = sideCells(tr, PUT_COLUMNS, "put", strike, { onCompetitorClick, onTheoClick });
+    const put = sideCells(tr, PUT_COLUMNS, "put", onCompetitorClick);
     strikeCell.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       onStrikeMenu(strike, event.clientX, event.clientY);
@@ -141,7 +141,7 @@ function compTitle(group, quote, comp, priceMode) {
   const theirs = `${bid ? comp.bidSize : comp.askSize} @ ${formatPrice(bid ? comp.bid : comp.ask, priceMode)}`;
   const mine = bid ? yours(quote.bid, quote.bidSize, priceMode) : yours(quote.ask, quote.askSize, priceMode);
   const verb = bid ? "sell to" : "buy from";
-  return `Competitor ${bid ? "bid" : "ask"} ${theirs} (yours: ${mine}). Click to ${verb} the competitor.`;
+  return `Competitor ${bid ? "bid" : "ask"} ${theirs} (yours: ${mine}). Left-click or right-click to ${verb} the competitor (your click sizes).`;
 }
 
 function ownTitle(group, quote, priceMode) {
@@ -171,8 +171,8 @@ function compText(column, comp, priceMode) {
 function updateSide(side, columns, quote, priceMode, comp, strike, type) {
   const showBid = competitorBid(quote, comp);
   const showAsk = competitorAsk(quote, comp);
-  side.targets.bid = showBid ? { strike, type, side: "sell", size: comp.bidSize } : null;
-  side.targets.ask = showAsk ? { strike, type, side: "buy", size: comp.askSize } : null;
+  side.targets.bid = showBid ? { strike, type, side: "sell" } : null;
+  side.targets.ask = showAsk ? { strike, type, side: "buy" } : null;
   for (const column of columns) {
     const cell = side.cells[column.key];
     const group = BID_KINDS.includes(column.kind) ? "bid" : ASK_KINDS.includes(column.kind) ? "ask" : null;
@@ -192,18 +192,12 @@ function overrideTitle(strike, playerState) {
   return parts.length ? `Override: ${parts.join(", ")}. ${base}` : base;
 }
 
-function isPicked(picked, strike, type) {
-  return picked.some((cell) => cell.strike === strike && cell.type === type);
-}
-
-export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState, competitorBook, picked = [] }) {
+export function updateBoard(board, quoteRows, { atmStrike, priceMode, positions, playerState, competitorBook }) {
   board.rows.forEach((view, i) => {
     const row = quoteRows[i];
     const K = view.strike;
     updateSide(view.call, CALL_COLUMNS, row.call, priceMode, bookQuote(competitorBook, K, "call"), K, "call");
     updateSide(view.put, PUT_COLUMNS, row.put, priceMode, bookQuote(competitorBook, K, "put"), K, "put");
-    view.call.cells.theo.classList.toggle("picked", isPicked(picked, K, "call"));
-    view.put.cells.theo.classList.toggle("picked", isPicked(picked, K, "put"));
     view.tr.classList.toggle("atm", view.strike === atmStrike);
     const overridden = playerState.edgeOverrides[view.strike] !== undefined || playerState.sizeOverrides[view.strike] !== undefined;
     view.strikeCell.classList.toggle("overridden", overridden);

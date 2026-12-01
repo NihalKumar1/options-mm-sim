@@ -75,7 +75,7 @@ function drawNodes(ctx, nodes, x, y, kMin, kMax) {
   });
 }
 
-export function drawSmile(canvas, { strikes, curves: rawCurves, F, nodes = [] }) {
+export function drawSmile(canvas, { strikes, curves: rawCurves, F, nodes = [], padRight = PAD.right }) {
   const { ctx, width, height } = sizeCanvas(canvas);
   const curves = withResolvedColors(rawCurves);
   ctx.clearRect(0, 0, width, height);
@@ -93,14 +93,14 @@ export function drawSmile(canvas, { strikes, curves: rawCurves, F, nodes = [] })
   vMin -= vPad;
   vMax += vPad;
 
-  const plotW = width - PAD.left - PAD.right;
+  const plotW = width - PAD.left - padRight;
   const plotH = height - PAD.top - PAD.bottom;
   const x = (K) => PAD.left + ((K - kMin) / (kMax - kMin)) * plotW;
   const y = (v) => PAD.top + (1 - (v - vMin) / (vMax - vMin)) * plotH;
 
   ctx.font = "11px system-ui, sans-serif";
   ctx.lineWidth = 1;
-  drawGridY(ctx, vMin, vMax, y, width, PAD.left, PAD.right);
+  drawGridY(ctx, vMin, vMax, y, width, PAD.left, padRight);
 
   const kStep = niceStep(kMax - kMin, 5);
   ctx.textAlign = "center";

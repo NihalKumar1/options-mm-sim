@@ -107,16 +107,6 @@ export function liveCombos(ctx) {
   return live;
 }
 
-export function recentSpreadOrders(tape, step, lookbackSteps) {
-  const orders = [];
-  for (let s = Math.max(1, step - lookbackSteps + 1); s <= step; s++) {
-    for (const order of tape.orders.get(s) ?? []) {
-      if (order.kind === "spread") orders.push(order);
-    }
-  }
-  return orders;
-}
-
 function comboLegs(ctx, legs, price) {
   const theos = legs.map((leg) => playerTheo(ctx, leg.strike, leg.type));
   const others = legs.slice(1).reduce((sum, leg, i) => sum + leg.ratio * theos[i + 1], 0);

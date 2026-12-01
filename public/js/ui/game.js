@@ -15,8 +15,9 @@ import { createTicker } from "./orders.js";
 import { createTradeList } from "./trades.js";
 import { createFuturesBox } from "./futures.js";
 import { createComboPanel } from "./combos.js";
-import { createTicket } from "./ticket.js";
-import { liveCombos, recentSpreadOrders } from "../engine/trading.js";
+import { createClickSizes } from "./clicksizes.js";
+import { createLayout } from "./layout.js";
+import { liveCombos } from "../engine/trading.js";
 import { drawSmile, drawHistory } from "./charts.js";
 import { createGameOver } from "./gameover.js";
 import { finalScore } from "../engine/scoring.js";
@@ -24,8 +25,8 @@ import { randomSeed, playUrl } from "./seedpick.js";
 import { createDebugOverlay } from "./debug.js";
 
 export const MS_PER_STEP = 1000;
-const CUSTOMER_SPREAD_LOOKBACK_STEPS = 10;
 const SMILE_COLOR = "--link";
+const SMILE_PAD_RIGHT_PX = 56;
 
 function emptyHistory() {
   return { F: [], atmPts: [], pnlDollars: [] };
@@ -56,27 +57,27 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
     history.pnlDollars.push(state.pnlDollars);
   }
 
-  function dispatch(action) {
+  function dispatch(actionOrList) {
     if (isFinished(state)) return;
+    const actions = Array.isArray(actionOrList) ? actionOrList : [actionOrList];
     try {
-      applyPlayerActions(previewPlayer(), [action], optionTick);
+      applyPlayerActions(previewPlayer(), actions, optionTick);
     } catch (error) {
       console.warn(`Ignored an invalid action: ${error.message}`);
       return;
     }
-    queue.push(action, state.step);
+    for (const action of actions) queue.push(action, state.step);
     render();
   }
 
+  const clickSizes = createClickSizes();
   const popover = createOverridePopover({ getState: previewPlayer, dispatch, optionTick });
   const board = createBoard(elements.board, state.strikes, {
     onStrikeMenu: popover.open,
-    onCompetitorClick: (payload) => dispatch({ type: "hitCompetitor", payload }),
-    onTheoClick: (cell) => ticket.toggleCell(cell),
+    onCompetitorClick: (target, button) => dispatch({ type: "hitCompetitor", payload: { ...target, size: clickSizes.sizeFor(button) } }),
   });
-  const ticket = createTicket(elements.ticket, { seed, strikes: state.strikes, dispatch, onChange: () => render() });
   const comboPanel = createComboPanel(elements.combos, {
-    onSelect: (entry) => (entry.combo ? ticket.loadCombo(entry.combo) : ticket.loadStructure(entry.spread, entry.key)),
+    onTrade: (target, button) => dispatch({ type: "tradeCombo", payload: { ...target, qty: clickSizes.sizeFor(button) } }),
   });
   const riskPanel = createRiskPanel(elements.riskPanel);
   const ticker = createTicker(elements.ticker, { timeOf });
@@ -92,8 +93,17 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
       render();
     },
   });
-  const volNodes = createVolNodes(elements.volNodes, elements.volTick, { scenario, dispatch });
-  const hud = createHud(elements.hud, { seed, scenario, msPerStep: MS_PER_STEP, onStart: start, onReset: reset, onResults: () => gameOver.reopen() });
+  const volNodes = createVolNodes({ nodesRoot: elements.volNodes, tickRoot: elements.volTick, shiftRoot: elements.volShift }, { scenario, dispatch });
+  const hud = createHud(elements.hud, {
+    seed,
+    scenario,
+    msPerStep: MS_PER_STEP,
+    onStart: start,
+    onReset: reset,
+    onResults: () => gameOver.reopen(),
+    onResetLayout: () => layout.reset(),
+    clickSizesEl: clickSizes.element,
+  });
   const gameOver = createGameOver(elements.gameover, {
     seed,
     engineVersion: scenario.engineVersion,
@@ -130,19 +140,15 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
       positions: state.positions,
       playerState: player,
       competitorBook: bookFromQuotes(state.competitorQuotes),
-      picked: ticket.pickedCells(),
     });
-    const combos = liveCombos(state);
-    const customerOrders = recentSpreadOrders(state.tape, state.step, CUSTOMER_SPREAD_LOOKBACK_STEPS);
-    comboPanel.update({ combos, customerOrders, rows, priceMode, selectedKey: ticket.selectedKey() });
-    ticket.update({ rows, combos, priceMode, finished: isFinished(state) });
+    comboPanel.update({ combos: liveCombos(state), rows, priceMode });
     const greeks = aggregateGreeks(state.positions, rows, state.F, multiplier);
     const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
     riskPanel.update({ ...greeks, pnlDollars }, state.positions, { breaches: state.breaches, limits: scenario.risk });
     futuresBox.update({ F: state.F, futuresPosition: state.positions.futures, deltaContracts: greeks.deltaContracts });
     const nodeKs = nodeStrikes(player.nodeVolPts, state.F, state.tYears);
     const nodes = nodeKs.map((K, i) => ({ K, volPts: player.nodeVolPts[i], label: NODES[i].label }));
-    drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F, nodes });
+    drawSmile(elements.smile, { strikes: state.strikes, curves: [{ volPts: rows.map((row) => row.call.volPts), color: SMILE_COLOR }], F: state.F, nodes, padRight: SMILE_PAD_RIGHT_PX });
     drawHistory(elements.history, { ...history, numSteps });
     controls.update(player, { queued: queue.size() });
     volNodes.update(player);
@@ -192,17 +198,17 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
     ticker.clear();
     trades.clear();
     comboPanel.clear();
-    ticket.clear();
     recenterBoard(board);
     render();
   }
 
-  window.addEventListener("resize", () => {
-    recenterBoard(board);
-    render();
-  });
-
   record();
+  const layout = createLayout(elements.layout, {
+    onResize: () => {
+      recenterBoard(board);
+      render();
+    },
+  });
   render();
 
   return { start, reset };

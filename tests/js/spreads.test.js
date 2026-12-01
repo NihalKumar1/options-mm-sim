@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   vertical, butterfly, riskReversal, straddle, strangle, single, custom,
-  spreadLabel, spreadTheo, spreadGreeks, comboAlert, toggleCell, structureFromCells,
+  spreadLabel, spreadTheo, spreadGreeks, comboAlert,
 } from "../../public/js/engine/spreads.js";
 import { initPlayerState, quoteBoard } from "../../public/js/engine/state.js";
 import { buildStrikes } from "../../public/js/engine/strikes.js";
@@ -22,7 +22,6 @@ const rows = quoteBoard(player, F, tYears, r, strikes, tick);
 const rowAt = (K) => rows.find((row) => row.strike === K);
 const close = (a, b, tol = 1e-12) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
 const leg = (strike, type, ratio) => ({ strike, type, ratio });
-const cell = (strike, type) => ({ strike, type });
 
 test("constructors build the tape's leg order, ratios and labels", () => {
   assert.deepEqual(vertical("call", 370, 380), { legs: [leg(370, "call", 1), leg(380, "call", -1)], label: "C 370/380 vert" });
@@ -104,48 +103,4 @@ test("comboAlert: red when bid ≥ theo, blue when ask ≤ theo, equality lights
   assert.deepEqual(comboAlert({ bid: 1.1, ask: null }, 1.0), { red: true, blue: false });
   assert.deepEqual(comboAlert({ bid: -0.4, ask: -0.1 }, -0.05), { red: false, blue: true });
   assert.deepEqual(comboAlert({ bid: -0.4, ask: -0.1 }, -0.5), { red: true, blue: false });
-});
-
-function build(...cells) {
-  return structureFromCells(cells.reduce((acc, c) => toggleCell(acc, c), []));
-}
-
-test("click-to-build: one click is a single option", () => {
-  assert.deepEqual(build(cell(370, "call")), single("call", 370));
-  assert.equal(structureFromCells([]), null);
-});
-
-test("click-to-build: two same-type clicks make a debit vertical in either click order", () => {
-  assert.deepEqual(build(cell(380, "call"), cell(370, "call")), vertical("call", 370, 380));
-  assert.deepEqual(build(cell(370, "call"), cell(380, "call")).legs, [leg(370, "call", 1), leg(380, "call", -1)]);
-  assert.deepEqual(build(cell(360, "put"), cell(370, "put")).legs, [leg(370, "put", 1), leg(360, "put", -1)]);
-  assert.equal(build(cell(360, "put"), cell(370, "put")).label, "P 360/370 vert");
-});
-
-test("click-to-build: three same-type clicks make a 1:−2:1 fly sorted by strike", () => {
-  const fly = build(cell(390, "put"), cell(370, "put"), cell(380, "put"));
-  assert.deepEqual(fly.legs, [leg(370, "put", 1), leg(380, "put", -2), leg(390, "put", 1)]);
-  assert.equal(fly.label, "P 370/380/390 fly");
-  const uneven = build(cell(370, "call"), cell(380, "call"), cell(400, "call"));
-  assert.deepEqual(uneven.legs.map((l) => l.ratio), [1, -2, 1]);
-  assert.equal(uneven.label, "+1 C370 −2 C380 +1 C400");
-});
-
-test("click-to-build: mixed types recognize straddles and strangles, else +1 each", () => {
-  assert.deepEqual(build(cell(370, "put"), cell(370, "call")), straddle(370));
-  assert.deepEqual(build(cell(380, "call"), cell(360, "put")), strangle(360, 380));
-  assert.deepEqual(build(cell(360, "call"), cell(380, "put")).legs, [leg(360, "call", 1), leg(380, "put", 1)]);
-  const three = build(cell(360, "put"), cell(370, "call"), cell(380, "call"));
-  assert.deepEqual(three.legs, [leg(360, "put", 1), leg(370, "call", 1), leg(380, "call", 1)]);
-});
-
-test("click-to-build: clicking a selected cell removes it, and a 4th click starts over", () => {
-  let cells = [cell(360, "call"), cell(370, "call"), cell(380, "call")].reduce((acc, c) => toggleCell(acc, c), []);
-  cells = toggleCell(cells, cell(370, "call"));
-  assert.deepEqual(cells, [cell(360, "call"), cell(380, "call")]);
-  assert.deepEqual(structureFromCells(cells), vertical("call", 360, 380));
-  cells = toggleCell(cells, cell(370, "call"));
-  cells = toggleCell(cells, cell(400, "put"));
-  assert.deepEqual(cells, [cell(400, "put")]);
-  assert.deepEqual(toggleCell([cell(400, "put")], cell(400, "put")), []);
 });

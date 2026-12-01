@@ -55,8 +55,6 @@ function noTradeRow(event, timeOf) {
 
 export function createTicker(root, { timeOf }) {
   root.replaceChildren();
-  const title = document.createElement("h2");
-  title.textContent = "Market trades";
   const table = document.createElement("table");
   table.className = "ticker mono";
   const head = document.createElement("thead");
@@ -72,7 +70,7 @@ export function createTicker(root, { timeOf }) {
   const empty = document.createElement("p");
   empty.className = "muted list-empty";
   empty.textContent = "No orders yet.";
-  root.append(title, table, empty);
+  root.append(table, empty);
 
   function push(events) {
     for (const event of events) {

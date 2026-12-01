@@ -115,7 +115,8 @@ d1_i    = N⁻¹(1 − Δ_i) for puts, −N⁻¹(Δ_i) for calls        (undisco
 - Node strikes `K_i = F·e^(x_i)` **float with F** (sticky-moneyness) and move slightly as T shrinks and as the 40Δ nodes move σref. Raising all six nodes together spreads them out a little, so far-wing strikes past the 5Δ nodes can move less than the bump (or even down).
 - Monotone cubic (Fritsch–Butland PCHIP) never overshoots: a bump to node i only changes the curve between nodes i−1 and i+1 (and the linear wing if i is an end node).
 - At step 0 the nodes sample the opening quadratic at the node strikes (`nodesFromQuadratic`, four fixed-point passes for σref).
-- Player controls: 12 buttons under the smile, + above and − below each node, with one shared tick size (scenario `volTickPts`, default 0.10, editable). Keys 1–6 raise nodes 1–6, Shift+1–6 lower them. Each press becomes a `bumpVol {node, deltaPts}` action.
+- Player controls: 12 buttons under the smile, ▲ above and ▼ below each node, with one shared tick size (scenario `volTickPts`, default 0.10, editable). Keys 1–6 raise nodes 1–6, Shift+1–6 lower them. Each press becomes a `bumpVol {node, deltaPts}` action.
+- Whole-curve shift: big ▲/▼ buttons on the right edge of the smile chart, and the Up/Down arrow keys, queue six `bumpVol` actions at once (one per node, same tick). There is no separate engine action.
 - There is no Slope Greek (it was tied to the skew parameter).
 
 ### 3.6 Player quotes
@@ -181,8 +182,8 @@ Details (settled in M4):
 - Price comparisons (crossing the limit, and ties) use a tolerance of `1e-9`, so sums of tick prices compare exactly.
 
 ### 3.10 Player-initiated trades
-- **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3). A click sends the competitor's full displayed (remaining) size. The action fills against the quote the player saw (the current step's competitor quote, less anything already traded this step), and a hit with no size left is rejected with an `actionRejected` event rather than an error.
-- **Resting combo quotes:** the tape can also post `{id, spread: {legs, label}, bid, ask, size, ttlSteps}` resting quotes from "other participants", keyed by the step they're posted. Arrivals are Poisson with rate `restingCombos.perStep`. The structure is drawn like a customer spread, and the prices are the package's true theo ∓ a half-width drawn uniformly from `restingCombos.halfWidth: [lo, hi]`, rounded down/up to `optionTick`. Size comes from `flow.sizeDist`, and TTL from `ttlSteps: [lo, hi]`. They appear in the combo panel, and the player can trade them from the spread ticket.
+- **Hit/lift the competitor:** clicking a competitor bid/ask on the board trades with it at that price, up to its size. This is queued as an action (§4.3). A left click sends the player's left-click size and a right click the right-click size (§6); the engine fills `min(size, remaining)`. The action fills against the quote the player saw (the current step's competitor quote, less anything already traded this step), and a hit with no size left is rejected with an `actionRejected` event rather than an error.
+- **Resting combo quotes:** the tape can also post `{id, spread: {legs, label}, bid, ask, size, ttlSteps}` resting quotes from "other participants", keyed by the step they're posted. Arrivals are Poisson with rate `restingCombos.perStep`. The structure is drawn like a customer spread, and the prices are the package's true theo ∓ a half-width drawn uniformly from `restingCombos.halfWidth: [lo, hi]`, rounded down/up to `optionTick`. Size comes from `flow.sizeDist`, and TTL from `ttlSteps: [lo, hi]`. They appear in the Combos window, and the player trades them by clicking a combo's bid (sell) or ask (buy) with the left- or right-click size (§6).
   - A combo posted at step `p` with `ttlSteps` N is live at steps `p … p+N−1`.
   - Trading one is the queued action `tradeCombo {comboId, side, qty}` (side is the player's: `buy` pays the ask, `sell` receives the bid). Like a hit, it fills against the combos live at the step the player saw. It fills `min(qty, remaining)`. A combo that isn't live (expired, not yet posted, or fully traded) gives `actionRejected` ("That combo quote is no longer live").
   - Trading uses up size for good: the remainder stays live until the TTL ends, and a fully traded combo disappears. Engine state tracks this in `comboUsed` (id → qty).
@@ -212,8 +213,8 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - `state.js`: `initPlayerState(scenario, tYears)` → `{ nodeVolPts, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`nodeVolPts` is 6 numbers in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {node, deltaPts}` (node 0–5), `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It also validates the trade actions `hitCompetitor {strike, type, side, size}` (side is the player's: `buy` lifts the ask, `sell` hits the bid), `tradeFutures {side, qty}`, `flattenDelta` and `tradeCombo {comboId, side, qty}`, and returns the player state unchanged for them (`isTradeAction(type)`). It throws on malformed actions.
 - `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike, zero positions removed, cash in $), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. `applyFill(positions, trade, multiplier)` with `trade = { playerSide, qty, legs: [{type: "call"|"put"|"future", strike, ratio, price}] }`. `aggregateGreeks(positions, quoteBoardRows, F, multiplier)` → the unit-named Greeks of §3.11 (delta includes futures). `marksFromBoard(rows, F)`, `pnl(positions, marks, multiplier)` → $, and `zeroGreeks()`.
 - `matching.js`: `matchOrder(order, playerBook, competitorBook)` → 0–2 fills `{ orderId, step, label, kind, customerSide, counterparty, qty, price, legs: [{strike, type, ratio, price}] }` (§3.9). Books are `Map("strike:type" → quote)` built by `bookFromBoard(rows)` / `bookFromQuotes(list)`. Also `packageQuote(book, legs, customerSide)`, `consumeFill(book, fill)` (depletes sizes) and `PRICE_EPS`.
-- `trading.js`: `applyTradeAction(state, action, step)` for `hitCompetitor`, `tradeFutures`, `flattenDelta` and `tradeCombo`, `matchOrders(state, rows, orders, step)` for a step's customer orders, plus `futuresPrice`, `deltaAt` and `flattenQty`. `liveCombos(state)` → the resting combos live at `state.step` with size left, `{ id, spread, bid, ask, size (remaining), postedStep, stepsLeft }`. `recentSpreadOrders(tape, step, lookbackSteps)` → the spread orders of the last N steps, oldest first.
-- `spreads.js`: constructors `single(type, K)`, `vertical(type, K1, K2)` (+1 at K1, −1 at K2), `butterfly(type, K1, K2, K3)` (1:−2:1), `riskReversal(Kput, Kcall)` (`[+call, −put]`), `straddle(K)` (`[+call, +put]`), `strangle(Kput, Kcall)` (`[+put, +call]`) and `custom(legs)` (throws on malformed or duplicate legs), each returning `{ legs, label }`. `flow.js` builds its structures with them. `spreadLabel(spread)` gives the §3.8 labels for canonical shapes (a vertical must be a debit: calls +1 lower, puts +1 higher; a fly needs evenly spaced strikes) and otherwise a signed generic label such as `+1 C370 −2 C380 +1 C400`. `spreadTheo(spread, rows)` = Σ ratio · leg theo, and `spreadGreeks(spread, rows)` → `{ delta, gamma, vegaPerVolPt, thetaPerDay }` per 1 spread, in board units. `comboAlert({bid, ask}, theo)` → `{ red: bid ≥ theo, blue: ask ≤ theo }` with `PRICE_EPS`; a null side never lights. `toggleCell(cells, cell)` and `structureFromCells(cells)` implement click-to-build (§6).
+- `trading.js`: `applyTradeAction(state, action, step)` for `hitCompetitor`, `tradeFutures`, `flattenDelta` and `tradeCombo`, `matchOrders(state, rows, orders, step)` for a step's customer orders, plus `futuresPrice`, `deltaAt` and `flattenQty`. `liveCombos(state)` → the resting combos live at `state.step` with size left, `{ id, spread, bid, ask, size (remaining), postedStep, stepsLeft }`.
+- `spreads.js`: constructors `single(type, K)`, `vertical(type, K1, K2)` (+1 at K1, −1 at K2), `butterfly(type, K1, K2, K3)` (1:−2:1), `riskReversal(Kput, Kcall)` (`[+call, −put]`), `straddle(K)` (`[+call, +put]`), `strangle(Kput, Kcall)` (`[+put, +call]`) and `custom(legs)` (throws on malformed or duplicate legs), each returning `{ legs, label }`. `flow.js` builds its structures with them. `spreadLabel(spread)` gives the §3.8 labels for canonical shapes (a vertical must be a debit: calls +1 lower, puts +1 higher; a fly needs evenly spaced strikes) and otherwise a signed generic label such as `+1 C370 −2 C380 +1 C400`. `spreadTheo(spread, rows)` = Σ ratio · leg theo, and `spreadGreeks(spread, rows)` → `{ delta, gamma, vegaPerVolPt, thetaPerDay }` per 1 spread, in board units. `comboAlert({bid, ask}, theo)` → `{ red: bid ≥ theo, blue: ask ≤ theo }` with `PRICE_EPS`; a null side never lights.
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
 - `tape.js`: `buildTape(scenario, seed)` → `{ F, trueVol, orders: Map<step, Order[]>, competitorQuotes: Map<step, Quote[]>, restingCombos: Map<step, Combo[]> }`. It precomputes *everything* that doesn't depend on the player, using `createRng("tape:" + seed)` with forks `futures`, `trueVol`, `flow`, `competitor` and `combos`. `F` and `trueVol` have `numSteps + 1` raw-float entries. It also exports `buildFuturesPath(scenario, rng)` and `tapeHash(tape)`. In the GBM, the move from step s to s+1 uses the realized-vol regime in force at s, and a jump at step j multiplies `F[j]` by `1 + pct`.
@@ -251,7 +252,7 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - The HUD shows the seed number. The scenario type and description are revealed on the Game Over screen (so the player has to read the market rather than the label). *Tunable if you'd rather show it up front.*
 
 ### 4.3 Actions
-- Every player input (vol tick, edge/size change, pull/requote, hit/lift, futures trade, spread ticket trade) becomes an **action** `{step, type, payload}`.
+- Every player input (vol tick, edge/size change, pull/requote, hit/lift, futures trade, combo trade) becomes an **action** `{step, type, payload}`. One input can queue several actions (a whole-curve shift queues six `bumpVol`s); the UI trial-applies them together.
 - Actions are **queued and applied at the start of the next step**, in the order they were made. This keeps `step()` deterministic and easy to test: `(seed, actions)` always produces the same game. Nothing about the action list is sent to the server.
 - **Preview:** the board and controls render the engine's player state with the queued actions applied to a copy (`applyPlayerActions`), plus an "N queued" badge, so inputs show up immediately, even before Start. These are exactly the quotes the next step will use. The UI trial-applies each action before queueing it and drops malformed ones.
 
@@ -337,35 +338,29 @@ GET  /api/leaderboard?seed=42&limit=50
 ## 6. UI layout (one screen, desktop first)
 
 ```
-┌ HUD: Seed 42 · step 123/300 · clock · F 369.25 ▲ · DTE 62.4 · r 5% ·  [Start][Reset] ┐
+┌ HUD: Seed 42 · step 123/300 · clock · F 369.25 ▲ · DTE · r · L-click [10] R-click [1] [Reset layout][Start][Reset] ┐
 ├────────────────────┬──────────────────────────────────────────┬──────────────────────┤
-│ VOL SMILE   tick   │ OPTION BOARD (±7 strikes, scrolls,       │ Futures: [Buy][Sell] │
-│  (big chart, nodes │  ATM row kept centered)                  │ qty · [Flatten Δ]    │
-│   marked 1–6)      │ Call side:  Θ Γ Vol Δ Bid Theo Ask       │                      │
-│ [+][+][+][+][+][+] │ │ STRIKE │ T Pos │                       │ Your trades          │
-│  node vols         │ Put side:   Bid Theo Ask Δ Vega          │                      │
-│ [−][−][−][−][−][−] ├─────────────────────────┬────────────────┤ Market trades        │
-│ 5ΔP … 5ΔC          │ Combo panel             │ Spread ticket  │                      │
-├────────────────────┤                         │                │                      │
-│ Position: Δ Γ $Γ   │                         │                │ F & ATM vol chart    │
-│ Vega Θ P&L, limits │                         │                │                      │
-├────────────────────┤                         │                │                      │
-│ Edge Size Decimal  │                         │                │                      │
-│ Pull all Requote   │                         │                │                      │
-└────────────────────┴─────────────────────────┴────────────────┴──────────────────────┘
+│ ⠿ VOL SMILE        │ ⠿ OPTION BOARD (scrolls, ATM centered)   │ ⠿ FUTURES            │
+│  tick · keys       │ Call side:  Θ Γ Vol Δ Bid Theo Ask       │ [Buy][Sell] qty      │
+│  chart, nodes 1–6 ▲│ │ STRIKE │ T Pos │                       │ [Flatten Δ]          │
+│                   ▼│ Put side:   Bid Theo Ask Δ Vega          ├──────────────────────┤
+│ [▲]×6 node vols    │                                          │ ⠿ YOUR TRADES        │
+│ [▼]×6 5ΔP … 5ΔC    ├──────────────────────────────────────────┼──────────────────────┤
+├────────────────────┤ ⠿ COMBOS (resting quotes: click the bid  │ ⠿ MARKET TRADES      │
+│ ⠿ POSITION         │   to sell, the ask to buy)               ├──────────────────────┤
+├────────────────────┤                                          │ ⠿ F & ATM VOL        │
+│ ⠿ QUOTES           │                                          │                      │
+└────────────────────┴──────────────────────────────────────────┴──────────────────────┘
 ```
-- **Fits one laptop screen:** the page is a full-height grid with no page scroll at a 1366×650 viewport (a 1366×768 laptop after browser chrome); lists and panels scroll inside themselves. The top bar is 40 px on `/play`. Board quote sizes show in the Bid/Ask tooltips.
-- Keyboard shortcuts: `1`–`6` raise vol nodes 1–6, `Shift+1`–`6` lower them, `F` to flatten delta, `Esc` to pull all.
-- Clicking up to 3 theo cells pre-fills the spread ticket (1 = single, 2 = vertical, 3 = butterfly 1:−2:1).
-  - Same type: the vertical is a debit (calls +1 lower / −1 higher, puts +1 higher / −1 lower). The fly is 1:−2:1 sorted by strike, labelled "fly" only when the strikes are evenly spaced.
-  - Mixed types: call + put at one strike → straddle; put below + call above → strangle; anything else → +1 per leg.
-  - Clicking a selected cell removes it; a 4th new cell starts over from that cell. Selected theo cells are highlighted.
-- **Combo panel:** resting combos (with TTL in steps), then customer spread orders from the last 10 steps ("cust": the limit shows as the bid for a customer buy or the ask for a sell; not tradable). Columns are label, your theo, bid, ask, size, Δ and Vega per spread (board units), and TTL. The bid cell turns red when bid ≥ your theo and the ask cell blue when ask ≤ your theo, using the preview vol. Optional flash (on by default) and sound (off) when a row newly lights. Clicking a row loads it into the ticket.
-- **Spread ticket:** editable legs (strike, type, ratio), the label, theo, Δ and Vega, Buy/Sell, qty, the read-only price, [Trade], [Clear] and [Save]. Trade is enabled only while the ticket holds a live resting combo (editing a leg unlinks it). Saved spreads: the last 7 structures per seed (absolute strikes, de-duplicated) in `localStorage` under `optmm.savedSpreads.<seed>` (try/catch), shown as quick buttons.
+- **Tile layout:** the nine panels (`smile`, `risk`, `controls`, `board`, `combos`, `futures`, `trades`, `ticker`, `history`) are tiles in columns. Each tile has a title bar; dragging it moves the tile above or below any other tile, or to the far left/right edge of the grid to start a new column (at most 4). An emptied column disappears. Dragging the gap between two columns or two tiles resizes them (minimum 10% width, 6% height). Tiles can't be closed. Sizes are fractions (`widthFr`, `heightFr`), so the layout scales with the window. The layout is saved in `localStorage` under `optmm.layout` (try/catch; a malformed or incomplete saved layout falls back to the default), and [Reset layout] in the HUD restores the default above. Pure model in `ui/layoutmodel.js` (tested), DOM in `ui/layout.js`.
+- **Fits one laptop screen:** the default layout has no page scroll at a 1366×650 viewport (a 1366×768 laptop after browser chrome); panels scroll inside themselves. The top bar is 40 px on `/play`. Board quote sizes show in the Bid/Ask tooltips.
+- Keyboard shortcuts: `1`–`6` raise vol nodes 1–6, `Shift+1`–`6` lower them, `↑`/`↓` shift the whole curve, `F` to flatten delta, `Esc` to pull all.
+- **Click sizes:** two HUD inputs, L-click (default 10) and R-click (default 1), saved under `optmm.clickSizes`. Every tradable bid/ask (the competitor's cells on the board, and combo bids/asks) trades the left-click size on a left click and the right-click size on a right click (the context menu is suppressed on bid/ask cells). Clicking a bid sells; clicking an ask buys.
+- **Combos window:** live resting combos only, with TTL in steps. Columns are label, your theo, bid, ask, size, Δ and Vega per spread (board units), and TTL. Clicking the bid queues `tradeCombo {side: "sell"}`, clicking the ask `tradeCombo {side: "buy"}`, with the click size. The bid cell turns red when bid ≥ your theo and the ask cell blue when ask ≤ your theo, using the preview vol. Optional flash (on by default) and sound (off) when a row newly lights. There is no spread ticket, click-to-build or saved-spread list.
 - Display toggle: decimals vs eighths.
 - **Top bar:** every page links to Leaderboard and Manual (from `/play` they open in a new tab so the game isn't lost). Pages share `/favicon.svg`.
 - **Small screens:** below 1280 px wide, `/play` covers the game with a "Use a laptop" notice and a [Continue anyway] button (per page load). The other pages work at any width.
-- **Accessibility:** `:focus-visible` outlines (gold on navy, navy on the silver top bar), `aria-label` on icon-only buttons (vol +/−, ×, ✕), a tooltip on every Greek and board column.
+- **Accessibility:** `:focus-visible` outlines (gold on navy, navy on the silver top bar), `aria-label` on icon-only buttons (vol ▲/▼, whole-curve ▲/▼, ×), a tooltip on every Greek and board column.
 - **Debug overlay:** `/play?seed=N&debug=1` shows a fixed panel with true vs your vol at the six node strikes (and the difference) at the current step, plus a true-ATM vs your-ATM chart (`ui/debug.js`). Off by default, not linked anywhere, no anti-cheat.
 - Colors follow psuquants.com and the exchange's dark navy theme.
 - **Pages:**
@@ -395,7 +390,8 @@ The repo root is the project root.
 │   │   ├── engine/  prng.js seed.js scenario.js validate.js pricing.js volcurve.js nodecurve.js strikes.js state.js
 │   │   │            hash.js market.js truevol.js flow.js competitor.js tape.js queue.js engine.js
 │   │   │            matching.js positions.js trading.js spreads.js scoring.js
-│   │   ├── ui/      board.js controls.js volnodes.js overrides.js riskpanel.js combos.js ticket.js saved.js charts.js hud.js
+│   │   ├── ui/      board.js controls.js volnodes.js overrides.js riskpanel.js combos.js clicksizes.js charts.js hud.js
+│   │   │            layout.js layoutmodel.js (tile grid: DOM / pure model)
 │   │   │            orders.js (market-trades ticker) trades.js futures.js game.js seedpick.js gameover.js
 │   │   │            postscore.js storage.js format.js debug.js
 │   │   ├── api.js          ← postScore, getLeaderboard (retry with backoff)
@@ -518,6 +514,13 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ## 12. Open decisions (confirm before the listed milestone)
 
 No open decisions.
+
+### Settled (tile layout & click trading)
+- **Spread ticket removed**, along with click-to-build (theo cells no longer react to clicks), saved spreads (`ui/ticket.js`, `ui/saved.js`) and customer "cust" rows in the Combos window. Resting combos are traded straight from the Combos window: bid = sell, ask = buy (§6). The engine helpers that only served them (`toggleCell`, `structureFromCells`, `recentSpreadOrders`) are gone.
+- **Click sizes:** separate left- and right-click sizes (defaults 10 / 1) for board competitor cells and combos. Board hits no longer send the competitor's full size.
+- **Vol controls:** ▲/▼ node buttons, plus a whole-curve shift (big chart arrows and ↑/↓), implemented as six `bumpVol` actions (§3.5).
+- **Layout:** a snapping tile grid (columns of stacked tiles, drag to move, splitters to resize, up to 4 columns, saved per browser, Reset layout). This replaces the fixed three-column grid of "vol nodes & laptop layout".
+- No engine output changed (the tape, matching and scoring are the same), so `engineVersion` stays **3**.
 
 ### Settled (vol nodes & laptop layout)
 - **Player vol curve:** six delta nodes with PCHIP and linear wings replace ATM/skew/curv for the player (§3.5). The true curve stays quadratic. Node strikes use undiscounted forward delta at σref = mean of the two 40Δ nodes.

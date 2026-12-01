@@ -34,39 +34,29 @@
   </section>
   <div id="game">
     <div id="hud" class="hud mono"></div>
-    <main class="play-grid">
-      <div class="col col-left">
-        <section class="panel smile-panel">
-          <div class="smile-head">
-            <h2>Vol smile</h2>
-            <div id="vol-tick" class="vol-tick"></div>
-          </div>
+    <main id="layout" class="layout">
+      <section class="panel smile-panel" data-tile="smile" data-title="Vol smile">
+        <div id="vol-tick" class="vol-tick"></div>
+        <div class="smile-wrap">
           <canvas id="smile" class="smile"></canvas>
-          <div id="vol-nodes" class="vol-nodes"></div>
-        </section>
-        <section id="risk-panel" class="panel risk-panel"></section>
-        <section id="controls" class="panel controls-panel"></section>
-      </div>
-      <div class="col col-center">
-        <section class="panel board-panel">
-          <div class="board-scroll">
-            <table id="board" class="board mono"></table>
-          </div>
-        </section>
-        <div class="combo-grid">
-          <section id="combos" class="panel"></section>
-          <section id="ticket" class="panel"></section>
+          <div id="vol-shift" class="vol-shift"></div>
         </div>
-      </div>
-      <div class="col col-right">
-        <section id="futures" class="panel"></section>
-        <section id="trades" class="panel list-panel"></section>
-        <section id="ticker" class="panel list-panel"></section>
-        <section class="panel history-panel">
-          <h2>F &amp; ATM vol</h2>
-          <canvas id="history" class="history"></canvas>
-        </section>
-      </div>
+        <div id="vol-nodes" class="vol-nodes"></div>
+      </section>
+      <section id="risk-panel" class="panel risk-panel" data-tile="risk" data-title="Position"></section>
+      <section id="controls" class="panel controls-panel" data-tile="controls" data-title="Quotes"></section>
+      <section class="panel board-panel" data-tile="board" data-title="Option board">
+        <div class="board-scroll">
+          <table id="board" class="board mono"></table>
+        </div>
+      </section>
+      <section id="combos" class="panel combos-panel" data-tile="combos" data-title="Combos"></section>
+      <section id="futures" class="panel" data-tile="futures" data-title="Futures"></section>
+      <section id="trades" class="panel list-panel" data-tile="trades" data-title="Your trades"></section>
+      <section id="ticker" class="panel list-panel" data-tile="ticker" data-title="Market trades"></section>
+      <section class="panel history-panel" data-tile="history" data-title="F &amp; ATM vol">
+        <canvas id="history" class="history"></canvas>
+      </section>
     </main>
     <div id="gameover" class="gameover" hidden></div>
     <aside id="debug" class="panel debug-overlay" hidden></aside>
