@@ -1,6 +1,6 @@
 export const LAST_NAME_KEY = "optmm.lastName";
 export const LAST_SEED_KEY = "optmm.lastSeed";
-export const LAYOUT_KEY = "optmm.layout";
+export const LAYOUT_KEY = "optmm.layout.v2";
 export const CLICK_SIZES_KEY = "optmm.clickSizes";
 
 export function readStored(key) {

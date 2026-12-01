@@ -13,6 +13,9 @@ import {
   atmVolPts,
   nodesFromQuadratic,
   bumpNode,
+  SKEW_MONEYNESS_UNIT,
+  steepenNodeBumpsPts,
+  steepenVolShiftPtsByStrike,
 } from "../../public/js/engine/nodecurve.js";
 
 const close = (a, b, tol, label = "") => assert.ok(Math.abs(a - b) <= tol, `${label} expected ${b}, got ${a} (tol ${tol})`);
@@ -123,4 +126,34 @@ test("bad inputs throw", () => {
   assert.throws(() => nodeLogMoneyness([1, 2, 3], tYears), /6 finite/);
   assert.throws(() => nodeLogMoneyness(nodeVolPts, 0), /tYears/);
   assert.throws(() => nodesFromQuadratic(openVol, Number.NaN), /tYears/);
+});
+
+test("steepenNodeBumpsPts moves node i by −s · x_i / SKEW_MONEYNESS_UNIT: puts up, calls down, linear in s", () => {
+  assert.equal(SKEW_MONEYNESS_UNIT, 0.1);
+  const xs = nodeLogMoneyness(nodeVolPts, tYears);
+  const bumps = steepenNodeBumpsPts(nodeVolPts, tYears, 0.1);
+  bumps.forEach((b, i) => close(b, (-0.1 * xs[i]) / 0.1, 1e-12, NODES[i].label));
+  bumps.forEach((b, i) => assert.ok(NODES[i].type === "put" ? b > 0 : b < 0, `${NODES[i].label} bump ${b}`));
+  assert.ok(Math.abs(bumps[0]) > Math.abs(bumps[1]) && Math.abs(bumps[1]) > Math.abs(bumps[2]));
+  assert.ok(Math.abs(bumps[5]) > Math.abs(bumps[4]) && Math.abs(bumps[4]) > Math.abs(bumps[3]));
+  steepenNodeBumpsPts(nodeVolPts, tYears, -0.3).forEach((b, i) => close(b, -3 * bumps[i], 1e-12));
+  assert.throws(() => steepenNodeBumpsPts(nodeVolPts, tYears, Number.NaN), /finite/);
+});
+
+test("unit: a 1.0 skew-point steepen moves the curve about 1 vol pt at ln(K/F) = −0.1, −1 at +0.1, and barely moves ATM", () => {
+  const bumps = steepenNodeBumpsPts(nodeVolPts, tYears, 1);
+  const bumped = nodeVolPts.map((pts, i) => pts + bumps[i]);
+  const shiftPtsAt = (x) => (nodeVolDecimalAt(bumped, F * Math.exp(x), F, tYears) - nodeVolDecimalAt(nodeVolPts, F * Math.exp(x), F, tYears)) * 100;
+  close(shiftPtsAt(-0.1), 1, 0.1, "x = −0.1");
+  close(shiftPtsAt(0.1), -1, 0.1, "x = +0.1");
+  close(atmVolPts(bumped, tYears), atmVolPts(nodeVolPts, tYears), 0.05, "ATM");
+});
+
+test("steepenVolShiftPtsByStrike gives the vol-point curve change per strike for a 1.0 skew-point steepen", () => {
+  const strikes = [330, 350, 370, 390, 410];
+  const shifts = steepenVolShiftPtsByStrike(nodeVolPts, tYears, F, strikes);
+  const bumps = steepenNodeBumpsPts(nodeVolPts, tYears, 1);
+  const bumped = nodeVolPts.map((pts, i) => pts + bumps[i]);
+  for (const K of strikes) close(shifts.get(K), (nodeVolDecimalAt(bumped, K, F, tYears) - nodeVolDecimalAt(nodeVolPts, K, F, tYears)) * 100, 1e-12, `K ${K}`);
+  assert.ok(shifts.get(330) > 0 && shifts.get(410) < 0);
 });

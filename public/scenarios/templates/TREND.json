@@ -19,7 +19,6 @@
   "volTickPts": 0.1,
   "trueVolStartOffset": {"atm": 0.5, "skew": 0.2, "curv": 0.1},
   "trueVolWaypoints": [{"step": {"min": 100, "max": 200}, "dAtm": {"min": -1, "max": 1}, "dSkew": {"min": -0.3, "max": 0.3}}],
-  "trueVolEndNoise": {"atm": 1, "skew": 0.3, "curv": 0.15},
   "trueVolStepNoise": {"atm": 0.02, "skew": 0.01, "curv": 0.005},
   "realizedVol": [{"fromStep": 0, "volDecimal": {"min": 0.12, "max": 0.18}}],
   "driftPerYear": {"choice": [{"min": -5, "max": -3}, {"min": 3, "max": 5}]},

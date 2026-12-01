@@ -74,6 +74,7 @@ async function boot() {
       volNodes: document.getElementById("vol-nodes"),
       volTick: document.getElementById("vol-tick"),
       volShift: document.getElementById("vol-shift"),
+      volSkew: document.getElementById("vol-skew"),
       layout: document.getElementById("layout"),
       ticker: document.getElementById("ticker"),
       trades: document.getElementById("trades"),

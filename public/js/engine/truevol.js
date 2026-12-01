@@ -1,25 +1,17 @@
 const FIELDS = ["atm", "skew", "curv"];
 const OFFSET_KEYS = { atm: "dAtm", skew: "dSkew", curv: "dCurv" };
 
-function clamp(x, lo, hi) {
-  return Math.min(hi, Math.max(lo, x));
-}
-
 function anchorsFor(scenario, rng) {
   const open = scenario.openVol;
   const start = {};
   for (const f of FIELDS) start[f] = open[f] + (2 * rng.uniform() - 1) * scenario.trueVolStartOffset[f];
-  const end = {};
-  for (const f of FIELDS) {
-    const limit = scenario.trueVolEndNoise[f];
-    end[f] = open[f] + clamp(rng.normal() * (limit / 2), -limit, limit);
-  }
   const middle = scenario.trueVolWaypoints.map((w) => {
     const curvePts = {};
     for (const f of FIELDS) curvePts[f] = open[f] + w[OFFSET_KEYS[f]];
     return { step: w.step, curvePts };
   });
-  return [{ step: 0, curvePts: start }, ...middle, { step: scenario.time.numSteps, curvePts: end }];
+  const held = middle.length > 0 ? middle[middle.length - 1].curvePts : start;
+  return [{ step: 0, curvePts: start }, ...middle, { step: scenario.time.numSteps, curvePts: { ...held } }];
 }
 
 export function buildTrueVolPath(scenario, rng) {

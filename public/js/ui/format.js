@@ -35,3 +35,8 @@ export function formatDollars(x) {
   if (rounded < 0) return `−$${abs}`;
   return `$${abs}`;
 }
+
+export function formatSignedDollars(x) {
+  const text = formatDollars(x);
+  return Math.round(x) > 0 ? `+${text}` : text;
+}

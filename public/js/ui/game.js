@@ -1,7 +1,7 @@
 import { initState, step, isFinished, applyPlayerActions } from "../engine/engine.js";
 import { createActionQueue } from "../engine/queue.js";
 import { quoteBoard } from "../engine/state.js";
-import { NODES, atmVolPts, nodeStrikes } from "../engine/nodecurve.js";
+import { NODES, atmVolPts, nodeStrikes, steepenVolShiftPtsByStrike } from "../engine/nodecurve.js";
 import { atmStrike } from "../engine/strikes.js";
 import { aggregateGreeks, marksFromBoard, pnl } from "../engine/positions.js";
 import { bookFromQuotes } from "../engine/matching.js";
@@ -93,7 +93,10 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
       render();
     },
   });
-  const volNodes = createVolNodes({ nodesRoot: elements.volNodes, tickRoot: elements.volTick, shiftRoot: elements.volShift }, { scenario, dispatch });
+  const volNodes = createVolNodes(
+    { nodesRoot: elements.volNodes, tickRoot: elements.volTick, shiftRoot: elements.volShift, skewRoot: elements.volSkew },
+    { scenario, dispatch, getState: previewPlayer, getTYears: () => state.tYears },
+  );
   const hud = createHud(elements.hud, {
     seed,
     scenario,
@@ -141,7 +144,8 @@ export function createGame({ seed, scenario, tape, elements, debug = false }) {
       playerState: player,
       competitorBook: bookFromQuotes(state.competitorQuotes),
     });
-    comboPanel.update({ combos: liveCombos(state), rows, priceMode });
+    const skewShiftPtsByStrike = steepenVolShiftPtsByStrike(player.nodeVolPts, state.tYears, state.F, state.strikes);
+    comboPanel.update({ combos: liveCombos(state), rows, priceMode, skewShiftPtsByStrike });
     const greeks = aggregateGreeks(state.positions, rows, state.F, multiplier);
     const pnlDollars = pnl(state.positions, marksFromBoard(rows, state.F), multiplier);
     riskPanel.update({ ...greeks, pnlDollars }, state.positions, { breaches: state.breaches, limits: scenario.risk });

@@ -1,9 +1,10 @@
-import { NODES } from "../engine/nodecurve.js";
+import { NODES, steepenNodeBumpsPts } from "../engine/nodecurve.js";
 import { formatFixed } from "./format.js";
 import { isTyping } from "./controls.js";
 
 const KEY_CODES = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"];
 const SHIFT_KEYS = { ArrowUp: 1, ArrowDown: -1 };
+const DEFAULT_SKEW_TICK_PTS = 0.1;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -34,7 +35,43 @@ function buildShiftButtons(shiftRoot, shiftAll) {
   shiftRoot.append(up, down);
 }
 
-export function createVolNodes({ nodesRoot: root, tickRoot, shiftRoot }, { scenario, dispatch }) {
+function tickInputLabel(text, unitText, title, initial, onChange) {
+  let value = initial;
+  const input = el("input", "node-tick mono");
+  Object.assign(input, { type: "number", step: "0.01", min: "0.01", title, value: String(value) });
+  input.addEventListener("change", () => {
+    const parsed = Number(input.value);
+    if (input.value.trim() !== "" && Number.isFinite(parsed) && parsed > 0) value = parsed;
+    input.value = String(value);
+    onChange(value);
+  });
+  const label = el("label", "node-tick-label muted", text);
+  label.append(input, unitText);
+  label.title = title;
+  return label;
+}
+
+function buildSkewRow(skewRoot, { getState, getTYears, dispatch }) {
+  let skewTickPts = DEFAULT_SKEW_TICK_PTS;
+  skewRoot.replaceChildren();
+  const steepen = (sign) => {
+    const bumps = steepenNodeBumpsPts(getState().nodeVolPts, getTYears(), sign * skewTickPts);
+    dispatch(bumps.map((deltaPts, node) => ({ type: "bumpVol", payload: { node, deltaPts } })));
+  };
+  const hint = "Moves each point by tick × ln(F/K) / 0.10, the hidden curve's skew units: the wings move most, ATM barely moves.";
+  const up = tickButton("▲", "Steepen put skew", () => steepen(1), "skew-btn skew-up");
+  const down = tickButton("▼", "Flatten put skew", () => steepen(-1), "skew-btn skew-down");
+  up.title = `Steepen put skew: puts up, calls down. ${hint}`;
+  down.title = `Flatten put skew: puts down, calls up. ${hint}`;
+  const name = el("span", "skew-name", "Skew");
+  name.title = hint;
+  const tick = tickInputLabel("Tick ", " skew pts", "Skew points per click", skewTickPts, (value) => {
+    skewTickPts = value;
+  });
+  skewRoot.append(name, up, down, tick);
+}
+
+export function createVolNodes({ nodesRoot: root, tickRoot, shiftRoot, skewRoot }, { scenario, dispatch, getState, getTYears }) {
   let tickPts = scenario.volTickPts;
   root.replaceChildren();
   tickRoot.replaceChildren();
@@ -63,21 +100,16 @@ export function createVolNodes({ nodesRoot: root, tickRoot, shiftRoot }, { scena
     labels.append(el("span", "", node.label));
   });
 
-  const tickInput = el("input", "node-tick mono");
-  Object.assign(tickInput, { type: "number", step: "0.01", min: "0.01", title: "Vol points per click", value: String(tickPts) });
-  tickInput.addEventListener("change", () => {
-    const parsed = Number(tickInput.value);
-    if (tickInput.value.trim() !== "" && Number.isFinite(parsed) && parsed > 0) tickPts = parsed;
-    tickInput.value = String(tickPts);
+  const tickLabel = tickInputLabel("Tick ", " vol pts", "Vol points per click", tickPts, (value) => {
+    tickPts = value;
   });
-  const tickLabel = el("label", "node-tick-label muted", "Tick ");
-  tickLabel.append(tickInput, " vol pts");
   tickLabel.title = "Vol points per click. Keys 1–6 raise nodes 1–6, Shift+1–6 lower them, Up/Down arrows move the whole curve.";
   const keys = el("span", "muted node-keys", "Keys 1–6 / Shift+1–6 / ↑↓");
   keys.title = tickLabel.title;
   tickRoot.append(keys, tickLabel);
 
   root.append(ups, values, downs, labels);
+  buildSkewRow(skewRoot, { getState, getTYears, dispatch });
 
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
