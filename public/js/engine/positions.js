@@ -16,7 +16,6 @@ export function zeroGreeks() {
     gammaContractsPerPt: 0,
     dollarGammaPerPct: 0,
     vegaDollarsPerVolPt: 0,
-    slopeDollarsPerSkewPt: 0,
     thetaDollarsPerDay: 0,
   };
 }
@@ -74,13 +73,11 @@ export function aggregateGreeks(positions, rows, F, multiplier) {
   let delta = positions.futures;
   let gamma = 0;
   let vega = 0;
-  let slope = 0;
   let theta = 0;
   eachOption(positions, rows, (qty, quote) => {
     delta += qty * quote.delta;
     gamma += qty * quote.gamma;
     vega += qty * quote.vegaPerVolPt;
-    slope += qty * quote.slopePerSkewPt;
     theta += qty * quote.thetaPerDay;
   });
   return {
@@ -88,7 +85,6 @@ export function aggregateGreeks(positions, rows, F, multiplier) {
     gammaContractsPerPt: gamma,
     dollarGammaPerPct: (gamma * F * F / 100) * multiplier,
     vegaDollarsPerVolPt: vega * multiplier,
-    slopeDollarsPerSkewPt: slope * multiplier,
     thetaDollarsPerDay: theta * multiplier,
   };
 }

@@ -85,7 +85,6 @@ test("aggregateGreeks matches a hand-computed portfolio", () => {
   close(g.dollarGammaPerPct, -0.09 * 370 * 370 / 100 * 100);
   close(g.vegaDollarsPerVolPt, (10 * 0.6 - 20 * 0.7 + 5 * 0.6) * 100);
   close(g.vegaDollarsPerVolPt, -500);
-  close(g.slopeDollarsPerSkewPt, (10 * -0.05 - 20 * 0.01 + 5 * 0.05) * 100);
   close(g.thetaDollarsPerDay, (10 * -0.04 - 20 * -0.05 + 5 * -0.03) * 100);
   close(g.thetaDollarsPerDay, 45);
 });
@@ -97,11 +96,10 @@ test("unit: delta is in futures-equivalent contracts and includes the futures po
   close(g.deltaContracts, 0);
 });
 
-test("unit: $Gamma = Γ·F²/100·multiplier; vega, slope, theta are points × multiplier", () => {
+test("unit: $Gamma = Γ·F²/100·multiplier; vega, theta are points × multiplier", () => {
   const g = aggregateGreeks({ calls: { 370: 1 }, puts: {}, futures: 0, cash: 0 }, ROWS, 400, 50);
   close(g.dollarGammaPerPct, 0.012 * 400 * 400 / 100 * 50);
   close(g.vegaDollarsPerVolPt, 0.7 * 50);
-  close(g.slopeDollarsPerSkewPt, 0.01 * 50);
   close(g.thetaDollarsPerDay, -0.05 * 50);
 });
 

@@ -1,5 +1,5 @@
 import { black76, roundToTick } from "./pricing.js";
-import { volDecimalAt, bump, slopePerSkewPt } from "./volcurve.js";
+import { nodeCurve, nodesFromQuadratic, bumpNode } from "./nodecurve.js";
 
 const TYPES = ["call", "put"];
 const SIDES = ["buy", "sell"];
@@ -33,16 +33,17 @@ function clampEdge(edge, optionTick) {
   return Math.max(edge, optionTick);
 }
 
-export function initPlayerState(scenario) {
+export function initPlayerState(scenario, tYears) {
   const openVol = scenario?.openVol;
   const start = scenario?.playerStart;
   if (!openVol) throw new Error("initPlayerState: scenario.openVol is missing");
   if (!start) throw new Error("initPlayerState: scenario.playerStart is missing");
   for (const field of ["atm", "skew", "curv"]) requireFinite(`openVol.${field}`, openVol[field]);
+  requireFinite("initPlayerState: tYears", tYears);
   requireFinite("playerStart.edge", start.edge);
   requireSize("playerStart.quoteSize", start.quoteSize);
   return {
-    volParams: { atm: openVol.atm, skew: openVol.skew, curv: openVol.curv },
+    nodeVolPts: nodesFromQuadratic(openVol, tYears),
     edge: start.edge,
     edgeOverrides: {},
     quoteSize: start.quoteSize,
@@ -51,10 +52,9 @@ export function initPlayerState(scenario) {
   };
 }
 
-function quoteOne(type, F, K, tYears, r, curvePts, volDecimal, edge, size, optionTick) {
+function quoteOne(type, F, K, tYears, r, volDecimal, edge, size, optionTick) {
   const { price, delta, gamma, vegaPerVolPt, thetaPerDay } = black76(type, F, K, tYears, r, volDecimal);
-  const slope = slopePerSkewPt(type, F, K, tYears, r, curvePts);
-  const greeks = { theo: price, delta, gamma, vegaPerVolPt, thetaPerDay, slopePerSkewPt: slope, volPts: volDecimal * 100 };
+  const greeks = { theo: price, delta, gamma, vegaPerVolPt, thetaPerDay, volPts: volDecimal * 100 };
   if (size === 0) return { ...greeks, bid: null, ask: null, bidSize: 0, askSize: 0 };
   const rawBid = roundToTick(price - edge, optionTick, "down");
   const bid = rawBid > 0 ? rawBid : 0;
@@ -68,14 +68,15 @@ export function quoteBoard(playerState, F, tYears, r, strikes, optionTick) {
   requireFinite("quoteBoard: r", r);
   requireTick(optionTick);
   if (!Array.isArray(strikes)) throw new Error("quoteBoard: strikes must be an array");
-  const { volParams, edge, edgeOverrides, quoteSize, sizeOverrides, pulled } = playerState;
+  const { nodeVolPts, edge, edgeOverrides, quoteSize, sizeOverrides, pulled } = playerState;
+  const volDecimalAt = nodeCurve(nodeVolPts, tYears);
   return strikes.map((K) => {
     const strikeEdge = clampEdge(edgeOverrides[K] ?? edge, optionTick);
     const strikeSize = pulled ? 0 : sizeOverrides[K] ?? quoteSize;
-    const volDecimal = volDecimalAt(volParams, K, F);
+    const volDecimal = volDecimalAt(K, F);
     const row = { strike: K };
     for (const type of TYPES) {
-      row[type] = quoteOne(type, F, K, tYears, r, volParams, volDecimal, strikeEdge, strikeSize, optionTick);
+      row[type] = quoteOne(type, F, K, tYears, r, volDecimal, strikeEdge, strikeSize, optionTick);
     }
     return row;
   });
@@ -92,7 +93,7 @@ export function applyAction(playerState, action, optionTick) {
   const payload = action?.payload ?? {};
   switch (action?.type) {
     case "bumpVol":
-      return { ...playerState, volParams: bump(playerState.volParams, payload.field, payload.deltaPts) };
+      return { ...playerState, nodeVolPts: bumpNode(playerState.nodeVolPts, payload.node, payload.deltaPts) };
     case "setEdge":
       requireFinite("setEdge: edge", payload.edge);
       return { ...playerState, edge: clampEdge(payload.edge, optionTick) };

@@ -1,11 +1,7 @@
+import { NODES } from "../engine/nodecurve.js";
+import { volDecimalAt } from "../engine/volcurve.js";
 import { drawLines } from "./charts.js";
 import { formatFixed, formatSigned } from "./format.js";
-
-const FIELDS = [
-  { key: "atm", label: "ATM", digits: 2 },
-  { key: "skew", label: "Skew", digits: 2 },
-  { key: "curv", label: "Curv", digits: 3 },
-];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -27,28 +23,26 @@ export function createDebugOverlay(root, { tape, numSteps }) {
   const head = el("tr");
   for (const text of ["", "True", "Yours", "Yours − true"]) head.append(el("th", "", text));
   table.append(head);
-  const cells = {};
-  for (const field of FIELDS) {
+  const cells = NODES.map((node) => {
     const tr = el("tr");
     const trueCell = el("td");
     const yoursCell = el("td");
     const diffCell = el("td");
-    tr.append(el("th", "", field.label), trueCell, yoursCell, diffCell);
+    tr.append(el("th", "", node.label), trueCell, yoursCell, diffCell);
     table.append(tr);
-    cells[field.key] = { trueCell, yoursCell, diffCell };
-  }
+    return { trueCell, yoursCell, diffCell };
+  });
   const canvas = el("canvas", "debug-chart");
   root.append(title, table, canvas);
 
-  function update({ step, playerVol, playerAtmPath }) {
+  function update({ step, nodeVolPts, nodeKs, F, playerAtmPath }) {
     const truth = tape.trueVol[step];
-    for (const field of FIELDS) {
-      const { trueCell, yoursCell, diffCell } = cells[field.key];
-      const diff = playerVol[field.key] - truth[field.key];
-      trueCell.textContent = formatFixed(truth[field.key], field.digits);
-      yoursCell.textContent = formatFixed(playerVol[field.key], field.digits);
-      diffCell.textContent = formatSigned(diff, field.digits);
-    }
+    cells.forEach(({ trueCell, yoursCell, diffCell }, i) => {
+      const truePts = volDecimalAt(truth, nodeKs[i], F) * 100;
+      trueCell.textContent = formatFixed(truePts, 2);
+      yoursCell.textContent = formatFixed(nodeVolPts[i], 2);
+      diffCell.textContent = formatSigned(nodeVolPts[i] - truePts, 2);
+    });
     drawLines(canvas, {
       numSteps,
       series: [

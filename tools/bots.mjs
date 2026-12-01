@@ -3,43 +3,61 @@ import { buildTape } from "../public/js/engine/tape.js";
 import { initState, step, isFinished } from "../public/js/engine/engine.js";
 import { finalScore } from "../public/js/engine/scoring.js";
 import { black76 } from "../public/js/engine/pricing.js";
-import { volDecimalAt } from "../public/js/engine/volcurve.js";
+import { NODE_COUNT, nodeLogMoneyness, nodeVolDecimalAt } from "../public/js/engine/nodecurve.js";
 
 export const BOT_KINDS = ["doNothing", "sensible", "wrongVol"];
 
 export const SENSIBLE = {
   signalDecay: 0.8,
-  atmThresholdVegaPts: 2,
-  skewThresholdVegaPts: 6,
+  levelThresholdVegaPts: 3,
+  nodeThresholdVegaPts: 6,
   shrinkAfterBump: 0.2,
   maxTicksPerStep: 10,
   hedgeFractionOfLimit: 0.8,
   wrongAtmPts: 3,
 };
 
-const bumpVol = (field, deltaPts) => ({ type: "bumpVol", payload: { field, deltaPts } });
+const bumpVol = (node, deltaPts) => ({ type: "bumpVol", payload: { node, deltaPts } });
+
+export function shiftAllNodes(deltaPts) {
+  return Array.from({ length: NODE_COUNT }, (_, node) => bumpVol(node, deltaPts));
+}
 
 function legVegaPerVolPt(state, leg) {
   const r = state.scenario.time.rate;
-  const volDecimal = volDecimalAt(state.player.volParams, leg.strike, state.F);
+  const volDecimal = nodeVolDecimalAt(state.player.nodeVolPts, leg.strike, state.F, state.tYears);
   return black76(leg.type, state.F, leg.strike, state.tYears, r, volDecimal).vegaPerVolPt;
 }
 
+export function nodeWeights(xs, x) {
+  const weights = new Array(xs.length).fill(0);
+  if (x <= xs[0]) weights[0] = 1;
+  else if (x >= xs[xs.length - 1]) weights[xs.length - 1] = 1;
+  else {
+    let k = 0;
+    while (x > xs[k + 1]) k++;
+    const t = (x - xs[k]) / (xs[k + 1] - xs[k]);
+    weights[k] = 1 - t;
+    weights[k + 1] = t;
+  }
+  return weights;
+}
+
 function customerFlowSignal(state, events) {
-  let atm = 0;
-  let skew = 0;
+  const signal = new Array(NODE_COUNT).fill(0);
+  const xs = nodeLogMoneyness(state.player.nodeVolPts, state.tYears);
   for (const event of events) {
     if (event.type !== "fill" || event.source !== "customer") continue;
     const customerSign = event.playerSide === "sell" ? 1 : -1;
     for (const leg of event.legs) {
       if (leg.type === "future") continue;
       const vegaPts = customerSign * Math.sign(leg.ratio) * event.qty * Math.abs(leg.ratio) * legVegaPerVolPt(state, leg);
-      const moneyness = Math.log(leg.strike / state.F) / 0.1;
-      atm += vegaPts;
-      skew += vegaPts * moneyness;
+      nodeWeights(xs, Math.log(leg.strike / state.F)).forEach((w, i) => {
+        signal[i] += w * vegaPts;
+      });
     }
   }
-  return { atm, skew };
+  return signal;
 }
 
 function hedgeActions(state) {
@@ -57,28 +75,31 @@ function doNothingBot() {
 }
 
 function sensibleBot() {
-  let atmSignal = 0;
-  let skewSignal = 0;
+  let levelSignal = 0;
+  const signals = new Array(NODE_COUNT).fill(0);
   return {
     actions(state) {
-      const ticks = state.scenario.volTicks;
+      const tickPts = state.scenario.volTickPts;
       const out = [];
-      const atmTicks = ticksFor(atmSignal, SENSIBLE.atmThresholdVegaPts);
-      if (atmTicks !== 0) {
-        out.push(bumpVol("atm", atmTicks * ticks.atm));
-        atmSignal *= SENSIBLE.shrinkAfterBump;
+      const levelTicks = ticksFor(levelSignal, SENSIBLE.levelThresholdVegaPts);
+      if (levelTicks !== 0) {
+        out.push(...shiftAllNodes(levelTicks * tickPts));
+        levelSignal *= SENSIBLE.shrinkAfterBump;
       }
-      const skewTicks = ticksFor(skewSignal, SENSIBLE.skewThresholdVegaPts);
-      if (skewTicks !== 0) {
-        out.push(bumpVol("skew", skewTicks * ticks.skew));
-        skewSignal *= SENSIBLE.shrinkAfterBump;
-      }
+      signals.forEach((signal, node) => {
+        const ticks = ticksFor(signal, SENSIBLE.nodeThresholdVegaPts);
+        if (ticks === 0) return;
+        out.push(bumpVol(node, ticks * tickPts));
+        signals[node] *= SENSIBLE.shrinkAfterBump;
+      });
       return [...out, ...hedgeActions(state)];
     },
     observe(state, events) {
-      const signal = customerFlowSignal(state, events);
-      atmSignal = atmSignal * SENSIBLE.signalDecay + signal.atm;
-      skewSignal = skewSignal * SENSIBLE.signalDecay + signal.skew;
+      const flow = customerFlowSignal(state, events);
+      levelSignal = levelSignal * SENSIBLE.signalDecay + flow.reduce((a, b) => a + b, 0);
+      flow.forEach((signal, node) => {
+        signals[node] = signals[node] * SENSIBLE.signalDecay + signal;
+      });
     },
   };
 }
@@ -87,7 +108,7 @@ function wrongVolBot(seed) {
   const wrongAtmPts = (seed % 2 === 1 ? 1 : -1) * SENSIBLE.wrongAtmPts;
   return {
     actions(state) {
-      const opening = state.step === 0 ? [bumpVol("atm", wrongAtmPts)] : [];
+      const opening = state.step === 0 ? shiftAllNodes(wrongAtmPts) : [];
       return [...opening, ...hedgeActions(state)];
     },
     observe: () => {},

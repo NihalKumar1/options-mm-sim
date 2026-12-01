@@ -7,7 +7,8 @@ import { roundToTick } from "../../public/js/engine/pricing.js";
 import { aggregateGreeks, marksFromBoard, pnl } from "../../public/js/engine/positions.js";
 import { applyTradeAction, matchOrders, deltaAt, flattenQty, futuresPrice } from "../../public/js/engine/trading.js";
 import { atmStrike } from "../../public/js/engine/strikes.js";
-import { loadTemplates, clone } from "./helpers.js";
+import { nodesFromQuadratic } from "../../public/js/engine/nodecurve.js";
+import { loadTemplates, clone, bumpNode, shiftAll } from "./helpers.js";
 
 const templates = loadTemplates();
 const SEED = 42;
@@ -18,7 +19,6 @@ const close = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${
 
 const PULL = { type: "pullAll" };
 const futures = (side, qty) => ({ type: "tradeFutures", payload: { side, qty } });
-const bump = (field, deltaPts) => ({ type: "bumpVol", payload: { field, deltaPts } });
 
 function eventsOf(result, type) {
   return result.events.filter((e) => e.type === type);
@@ -112,8 +112,8 @@ test("flattenDelta after a vol bump in the same queue uses the bumped vol", () =
   const start = initState(scenario, tape);
   const K = atmStrike(start.strikes, start.F) + 3 * scenario.options.strikeStep;
   const withPosition = { ...start, positions: { calls: { [K]: 200 }, puts: {}, futures: 0, cash: 0 } };
-  const bumped = { ...withPosition, player: applyPlayerActions(start.player, [bump("atm", 5)], optionTick) };
-  const result = step(withPosition, [PULL, bump("atm", 5), { type: "flattenDelta" }]);
+  const bumped = { ...withPosition, player: applyPlayerActions(start.player, shiftAll(5), optionTick) };
+  const result = step(withPosition, [PULL, ...shiftAll(5), { type: "flattenDelta" }]);
   const [fill] = eventsOf(result, "fill").filter((e) => e.source === "flattenDelta");
   const expected = flattenQty(deltaAt(bumped));
   assert.notEqual(expected, flattenQty(deltaAt(withPosition)));
@@ -174,7 +174,7 @@ test("replay with trading actions: identical hashes, and the trades happened", (
     1: [{ type: "hitCompetitor", payload: { strike: quote.strike, type: quote.type, side: "sell", size: quote.bidSize } }],
     20: [futures("buy", 5)],
     90: [{ type: "flattenDelta" }],
-    91: [bump("atm", -0.5), { type: "flattenDelta" }],
+    91: [...shiftAll(-0.5), { type: "flattenDelta" }],
   };
   const play = () => {
     let state = initState(scenario, tape);
@@ -201,12 +201,8 @@ function playWrongVol(seed, atmOffsetPts) {
   let sells = 0;
   while (!isFinished(state)) {
     const target = informedTape.trueVol[state.step + 1];
-    const current = state.player.volParams;
-    const actions = [
-      bump("atm", target.atm + atmOffsetPts - current.atm),
-      bump("skew", target.skew - current.skew),
-      bump("curv", target.curv - current.curv),
-    ];
+    const targetPts = nodesFromQuadratic(target, state.tYears);
+    const actions = state.player.nodeVolPts.map((pts, node) => bumpNode(node, targetPts[node] + atmOffsetPts - pts));
     const result = step(state, actions);
     state = result.state;
     for (const fill of eventsOf(result, "fill")) {

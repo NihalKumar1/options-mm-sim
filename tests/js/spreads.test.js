@@ -6,7 +6,7 @@ import {
 } from "../../public/js/engine/spreads.js";
 import { initPlayerState, quoteBoard } from "../../public/js/engine/state.js";
 import { buildStrikes } from "../../public/js/engine/strikes.js";
-import { tYearsFromDays } from "../../public/js/engine/pricing.js";
+import { tYearsFromDays, black76 } from "../../public/js/engine/pricing.js";
 import { generateScenario } from "../../public/js/engine/scenario.js";
 import { buildTape } from "../../public/js/engine/tape.js";
 import { loadFixture, loadTemplates, ALL_SEEDS } from "./helpers.js";
@@ -17,7 +17,7 @@ const F = fixture.underlying.F0;
 const tYears = tYearsFromDays(fixture.time.daysAtStart);
 const r = fixture.time.rate;
 const tick = fixture.options.optionTick;
-const player = initPlayerState(fixture);
+const player = initPlayerState(fixture, tYears);
 const rows = quoteBoard(player, F, tYears, r, strikes, tick);
 const rowAt = (K) => rows.find((row) => row.strike === K);
 const close = (a, b, tol = 1e-12) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
@@ -61,15 +61,16 @@ test("spreadTheo is the ratio-weighted sum of leg theos", () => {
 test("spreadGreeks is the ratio-weighted sum of every leg Greek", () => {
   const spread = custom([leg(350, "put", 2), leg(370, "call", -3), leg(400, "call", 1)]);
   const greeks = spreadGreeks(spread, rows);
-  for (const key of ["delta", "gamma", "vegaPerVolPt", "thetaPerDay", "slopePerSkewPt"]) {
+  for (const key of ["delta", "gamma", "vegaPerVolPt", "thetaPerDay"]) {
     close(greeks[key], 2 * rowAt(350).put[key] - 3 * rowAt(370).call[key] + rowAt(400).call[key]);
   }
 });
 
-test("unit: spread vegaPerVolPt is the theo change per 1 vol point of ATM", () => {
+test("unit: spread vegaPerVolPt is the theo change per 1 vol point on every leg", () => {
   const spread = strangle(350, 390);
-  const bumped = (pts) => quoteBoard({ ...player, volParams: { ...player.volParams, atm: player.volParams.atm + pts } }, F, tYears, r, strikes, tick);
-  const centralPerVolPt = (spreadTheo(spread, bumped(0.01)) - spreadTheo(spread, bumped(-0.01))) / 0.02;
+  const legTheo = (l, pts) => black76(l.type, F, l.strike, tYears, r, (rowAt(l.strike)[l.type].volPts + pts) / 100).price;
+  const theoAt = (pts) => spread.legs.reduce((sum, l) => sum + l.ratio * legTheo(l, pts), 0);
+  const centralPerVolPt = (theoAt(0.01) - theoAt(-0.01)) / 0.02;
   const vega = spreadGreeks(spread, rows).vegaPerVolPt;
   assert.ok(Math.abs(centralPerVolPt / vega - 1) < 1e-4, `${centralPerVolPt} vs ${vega}`);
 });

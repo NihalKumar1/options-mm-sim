@@ -1,4 +1,5 @@
 import { volDecimalAt } from "../engine/volcurve.js";
+import { NODES, nodeCurve, nodeStrikes } from "../engine/nodecurve.js";
 import { formatFixed, formatDollars } from "./format.js";
 import { drawSmile, drawLines } from "./charts.js";
 import { createPostScore } from "./postscore.js";
@@ -7,11 +8,6 @@ import { leaderboardUrl } from "./seedpick.js";
 const YOURS_COLOR = "--link";
 const TRUE_COLOR = "--offer";
 const PNL_COLOR = "--bid";
-const VOL_FIELDS = [
-  { key: "atm", label: "ATM" },
-  { key: "skew", label: "Skew" },
-  { key: "curv", label: "Curv" },
-];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -71,17 +67,18 @@ function countRows(score) {
   ];
 }
 
-function volTable(openVol, yours, trueEnd) {
+function volTable({ openVol, playerNodeVolPts, trueEnd, F, tYears }) {
   const table = el("table", "gameover-vol mono");
   const head = el("tr");
   for (const text of ["", "Opening", "Yours", "True"]) head.append(el("th", "", text));
   table.append(head);
-  for (const { key, label } of VOL_FIELDS) {
+  nodeStrikes(playerNodeVolPts, F, tYears).forEach((K, i) => {
     const row = el("tr");
-    row.append(el("th", "", label));
-    for (const curve of [openVol, yours, trueEnd]) row.append(el("td", "", formatFixed(curve[key], 2)));
+    row.append(el("th", "", NODES[i].label));
+    const cells = [volDecimalAt(openVol, K, F) * 100, playerNodeVolPts[i], volDecimalAt(trueEnd, K, F) * 100];
+    for (const pts of cells) row.append(el("td", "", formatFixed(pts, 2)));
     table.append(row);
-  }
+  });
   return table;
 }
 
@@ -94,6 +91,11 @@ function chartBlock(title) {
 
 function smilePts(curvePts, strikes, F) {
   return strikes.map((K) => volDecimalAt(curvePts, K, F) * 100);
+}
+
+function nodeSmilePts(nodeVolPts, tYears, strikes, F) {
+  const volAt = nodeCurve(nodeVolPts, tYears);
+  return strikes.map((K) => volAt(K, F) * 100);
 }
 
 export function createGameOver(root, { seed, engineVersion, msPerStep, onPlayAgain, onNewSeed }) {
@@ -137,12 +139,12 @@ export function createGameOver(root, { seed, engineVersion, msPerStep, onPlayAga
   card.append(close, heading, scenarioLine, summary, manualNote, charts, post.element, actions);
   root.append(card);
 
-  function renderSummary({ scenario, score, playerVol, trueEnd }) {
+  function renderSummary({ scenario, score, playerNodeVolPts, tYears, trueEnd, F }) {
     scenarioLine.replaceChildren(el("strong", "", scenario.title), ` · ${scenario.description}`);
     const scoreSection = section("Score");
     scoreSection.append(definitionList(scoreRows(score, msPerStep)));
     const volSection = section("Your vol vs true vol");
-    volSection.append(volTable(scenario.openVol, playerVol, trueEnd));
+    volSection.append(volTable({ openVol: scenario.openVol, playerNodeVolPts, trueEnd, F, tYears }));
     const countSection = section("Trading");
     countSection.append(definitionList(countRows(score)));
     summary.replaceChildren(scoreSection, volSection, countSection);
@@ -150,12 +152,12 @@ export function createGameOver(root, { seed, engineVersion, msPerStep, onPlayAga
 
   function drawCharts() {
     if (!data) return;
-    const { strikes, F, playerVol, trueEnd, trueAtmPath, history, numSteps } = data;
+    const { strikes, F, playerNodeVolPts, tYears, trueEnd, trueAtmPath, history, numSteps } = data;
     drawSmile(smile.canvas, {
       strikes,
       F,
       curves: [
-        { volPts: smilePts(playerVol, strikes, F), color: YOURS_COLOR, label: "Yours" },
+        { volPts: nodeSmilePts(playerNodeVolPts, tYears, strikes, F), color: YOURS_COLOR, label: "Yours" },
         { volPts: smilePts(trueEnd, strikes, F), color: TRUE_COLOR, label: "True" },
       ],
     });

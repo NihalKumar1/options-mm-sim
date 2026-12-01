@@ -71,6 +71,8 @@ async function boot() {
       board: document.getElementById("board"),
       riskPanel: document.getElementById("risk-panel"),
       controls: document.getElementById("controls"),
+      volNodes: document.getElementById("vol-nodes"),
+      volTick: document.getElementById("vol-tick"),
       ticker: document.getElementById("ticker"),
       trades: document.getElementById("trades"),
       futures: document.getElementById("futures"),

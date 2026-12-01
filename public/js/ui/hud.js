@@ -22,7 +22,7 @@ export function formatClock(ms) {
   return `${minutes}:${seconds}`;
 }
 
-export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, onReset, onResults }) {
+export function createHud(root, { seed, scenario, msPerStep, onStart, onReset, onResults }) {
   const { numSteps } = scenario.time;
   const futuresTick = scenario.underlying.futuresTick;
   root.replaceChildren();
@@ -39,22 +39,19 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, o
   rItem.value.textContent = `${formatFixed(scenario.time.rate * 100, 2)}%`;
 
   const startBtn = el("button", "primary", "Start");
-  const pauseBtn = el("button", "", "Pause");
   const resetBtn = el("button", "", "Reset");
   const resultsBtn = el("button", "primary", "Results");
   resultsBtn.hidden = true;
-  for (const btn of [startBtn, pauseBtn, resetBtn, resultsBtn]) btn.type = "button";
+  for (const btn of [startBtn, resetBtn, resultsBtn]) btn.type = "button";
   resultsBtn.title = "Show the Game Over results again";
-  startBtn.title = "Start or resume the clock";
-  pauseBtn.title = "Pause the clock (Space)";
+  startBtn.title = "Start the clock. It runs to the end once started.";
   resetBtn.title = "Restart this seed from the beginning";
   startBtn.addEventListener("click", onStart);
-  pauseBtn.addEventListener("click", onPause);
   resetBtn.addEventListener("click", onReset);
   resultsBtn.addEventListener("click", onResults);
   const status = el("span", "hud-status");
   const buttons = el("span", "hud-buttons");
-  buttons.append(resultsBtn, startBtn, pauseBtn, resetBtn, status);
+  buttons.append(resultsBtn, startBtn, resetBtn, status);
 
   root.append(seedItem.wrap, stepItem.wrap, clockItem.wrap, fItem.wrap, dteItem.wrap, rItem.wrap, buttons);
 
@@ -70,11 +67,9 @@ export function createHud(root, { seed, scenario, msPerStep, onStart, onPause, o
     fItem.wrap.classList.toggle("down", down);
     arrow.textContent = up ? "▲" : down ? "▼" : "";
     dteItem.value.textContent = formatFixed(daysToExpiry, 2);
-    startBtn.disabled = running || finished;
-    startBtn.textContent = step > 0 && !finished ? "Resume" : "Start";
-    pauseBtn.disabled = !running;
+    startBtn.disabled = running || finished || step > 0;
     resultsBtn.hidden = !finished;
-    status.textContent = finished ? "Finished" : running ? "Running" : step === 0 ? "Ready" : "Paused";
+    status.textContent = finished ? "Finished" : running ? "Running" : "Ready";
     status.classList.toggle("finished", finished);
   }
 
