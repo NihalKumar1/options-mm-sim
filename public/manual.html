@@ -38,7 +38,7 @@
         <li>Press <strong>Start</strong>. Your bids and offers go live on every strike around your vol curve, and the clock runs to the end (there is no pause).</li>
         <li>Read the fills: getting <strong>lifted</strong> on your offers means your vol is too low there; getting <strong>hit</strong> on your bids means it's too high. Tick the matching part of the curve with the ▲ / ▼ buttons under the smile, or move the whole curve with the big ▲ / ▼ on the chart.</li>
         <li>Keys <kbd>1</kbd>–<kbd>6</kbd> raise the six points of the curve (5Δ put to 5Δ call) and <kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd> lower them. <kbd>↑</kbd> / <kbd>↓</kbd> move the whole curve.</li>
-        <li>Keep Δ and Vega inside the ± limit bars. <kbd>F</kbd> flattens delta with futures. Every step over a limit costs a penalty.</li>
+        <li>Keep Δ and Vega inside the ± limit bars. Hedge delta yourself with the <strong>Buy 10</strong> / <strong>Sell 10</strong> futures buttons. Every step over a limit costs a penalty.</li>
         <li>At Game Over your book is marked at the hidden true vol. Post your score and compare it on that seed's leaderboard.</li>
       </ol>
     </section>
@@ -128,7 +128,7 @@
       <ul>
         <li><strong>Click sizes:</strong> the <strong>L-click</strong> and <strong>R-click</strong> boxes in the top bar set how many contracts one left click and one right click trade (defaults 10 and 1, remembered in this browser). A click trades up to that size, or whatever is left if less.</li>
         <li><strong>Competitor quotes:</strong> left-click or right-click a dimmed competitor price on the board to trade at that price. Clicking a bid sells; clicking an ask buys.</li>
-        <li><strong>Futures:</strong> Buy/Sell N contracts at the futures bid/ask (F rounded to the 0.25 tick, ± one tick). <strong>Flatten Δ</strong> (<kbd>F</kbd>) trades the futures that bring your delta nearest zero.</li>
+        <li><strong>Futures:</strong> <strong>Buy 10</strong> / <strong>Sell 10</strong> trade 10 contracts at the futures ask/bid (F rounded to the 0.25 tick, ± one tick). Each future is +1 Δ; there's no automatic flatten.</li>
         <li><strong>Combos:</strong> the Combos panel lists resting spread quotes from other traders, with your theo, Δ, Vega and <strong>Skew</strong> per spread and the steps left. Skew is how many points the spread gains per 1.0 skew point of steepening (the Skew ▲ direction); a long-put, short-call risk reversal is positive. Click a combo's <strong>bid to sell</strong> the spread or its <strong>ask to buy</strong> it (left or right click, using your click sizes). A bid at or above your theo turns red; an ask at or below your theo turns blue.</li>
         <li><strong>Edge captured</strong> on a fill (trade list) is how far the price was from your theo, in $: positive is good.</li>
       </ul>
@@ -152,7 +152,7 @@ score         = P&amp;L at true − penalty</pre>
       <ul>
         <li>The <strong>true theo</strong> is Black-76 at the final F and time, using the hidden true vol surface at the last step. That surface is where the scenario left the market: after its last move the hidden vol holds steady to the end, so it is where your curve would be if you had tracked the order flow perfectly.</li>
         <li>A limit is breached on any step where, after that step's trades, |Δ| or |Vega| is <em>strictly</em> above its limit. Only <strong>time in breach</strong> counts: 1 contract over costs the same per step as 500 over.</li>
-        <li>Every seed uses a delta limit of 25 contracts ($500 per step over) and a vega limit of $7,000 per vol point ($200 per step over). The limit bars always show the current seed's values.</li>
+        <li>Every seed uses a delta limit of 25 contracts ($100 per step over) and a vega limit of $7,000 per vol point ($100 per step over). The limit bars always show the current seed's values.</li>
         <li>The Game Over screen reveals the scenario, compares your final vol with the true one at each of the six points, and shows your P&amp;L at your own theo next to the P&amp;L at the true surface.</li>
         <li>Post your score with a name. The leaderboard keeps each name's best score per seed. Retries are fine.</li>
       </ul>
@@ -164,9 +164,7 @@ score         = P&amp;L at true − penalty</pre>
         <tbody>
           <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Raise vol point 1–6 (5Δ put … 5Δ call)</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>6</kbd></td><td>Lower vol point 1–6</td></tr>
-          <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Raise / lower the whole vol curve by one tick</td></tr>
-          <tr><td><kbd>F</kbd></td><td>Flatten delta with futures</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Pull all quotes (or close the Game Over screen)</td></tr>
+          <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Raise / lower the whole vol curve by one tick</td></tr>          <tr><td><kbd>Esc</kbd></td><td>Pull all quotes (or close the Game Over screen)</td></tr>
         </tbody>
       </table>
     </section>

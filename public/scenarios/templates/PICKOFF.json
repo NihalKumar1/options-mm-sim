@@ -48,5 +48,5 @@
     "quoteDeltaBand": [0.1, 0.9]
   },
   "restingCombos": {"perStep": 0.08, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5]},
-  "risk": {"deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 500, "vegaPenaltyPerStep": 200}
+  "risk": {"deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100}
 }

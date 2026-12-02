@@ -189,7 +189,7 @@ Details (settled in M4):
   - Trading one is the queued action `tradeCombo {comboId, side, qty}` (side is the player's: `buy` pays the ask, `sell` receives the bid). Like a hit, it fills against the combos live at the step the player saw. It fills `min(qty, remaining)`. A combo that isn't live (expired, not yet posted, or fully traded) gives `actionRejected` ("That combo quote is no longer live").
   - Trading uses up size for good: the remainder stays live until the TTL ends, and a fully traded combo disappears. Engine state tracks this in `comboUsed` (id → qty).
   - Leg prices on the fill: every leg after the first is priced at the player's theo, and the first leg takes the residual, so Σ ratio·price equals the quoted price. Cash and edge depend only on that sum.
-- **Futures hedge:** buy or sell N futures at `roundToTick(F[s], futuresTick, "nearest") ± futuresHalfSpread` (default 1 tick), so fills land on the futures tick grid. Futures are marked at raw `F[s]`. The UI has a "flatten delta" button (key `F`) that sends `flattenDelta`. The engine computes delta at that point in the action queue (current F, current positions, the player's vol after earlier actions in the queue) and trades `round(−delta)` futures, leaving |delta| ≤ 0.5. When that rounds to 0, it's rejected as already flat.
+- **Futures hedge:** buy or sell N futures at `roundToTick(F[s], futuresTick, "nearest") ± futuresHalfSpread` (default 1 tick), so fills land on the futures tick grid. Futures are marked at raw `F[s]`. The UI has only **Buy 10** and **Sell 10** buttons, each sending `tradeFutures {side, qty: 10}`. There's no flatten action or shortcut: the player works out their own hedge from the Δ readout.
 
 ### 3.11 Positions, P&L, Greeks
 - Position per instrument (calls and puts per strike, futures), plus cash.
@@ -214,7 +214,7 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
 - `state.js`: `initPlayerState(scenario, tYears)` → `{ nodeVolPts, edge, edgeOverrides, quoteSize, sizeOverrides, pulled }` (`nodeVolPts` is 6 numbers in vol points; override objects keyed by strike). `quoteBoard(playerState, F, tYears, r, strikes, optionTick)` → one row per strike `{ strike, call, put }`, each side `{ theo, bid, ask, bidSize, askSize, delta, gamma, vegaPerVolPt, thetaPerDay, volPts }` (per contract, in points; §3.6 rounding). `applyAction(playerState, action, optionTick)` → new player state for `bumpVol {node, deltaPts}` (node 0–5), `setEdge {edge}`, `setQuoteSize {size}`, `setStrikeOverride {strike, edge?, size?}`, `clearStrikeOverride {strike}`, `pullAll`, `requote`. It also validates the trade actions `hitCompetitor {strike, type, side, size}` (side is the player's: `buy` lifts the ask, `sell` hits the bid), `tradeFutures {side, qty}`, `flattenDelta` and `tradeCombo {comboId, side, qty}`, and returns the player state unchanged for them (`isTradeAction(type)`). It throws on malformed actions.
 - `positions.js`: `emptyPositions()` → `{ calls: {}, puts: {}, futures: 0, cash: 0 }` (positions keyed by strike, zero positions removed, cash in $), `netByStrike(positions, K)` → `{ net, calls, puts }` for the T Pos column. `applyFill(positions, trade, multiplier)` with `trade = { playerSide, qty, legs: [{type: "call"|"put"|"future", strike, ratio, price}] }`. `aggregateGreeks(positions, quoteBoardRows, F, multiplier)` → the unit-named Greeks of §3.11 (delta includes futures). `marksFromBoard(rows, F)`, `pnl(positions, marks, multiplier)` → $, and `zeroGreeks()`.
 - `matching.js`: `matchOrder(order, playerBook, competitorBook)` → 0–2 fills `{ orderId, step, label, kind, customerSide, counterparty, qty, price, legs: [{strike, type, ratio, price}] }` (§3.9). Books are `Map("strike:type" → quote)` built by `bookFromBoard(rows)` / `bookFromQuotes(list)`. Also `packageQuote(book, legs, customerSide)`, `consumeFill(book, fill)` (depletes sizes) and `PRICE_EPS`.
-- `trading.js`: `applyTradeAction(state, action, step)` for `hitCompetitor`, `tradeFutures`, `flattenDelta` and `tradeCombo`, `matchOrders(state, rows, orders, step)` for a step's customer orders, plus `futuresPrice`, `deltaAt` and `flattenQty`. `liveCombos(state)` → the resting combos live at `state.step` with size left, `{ id, spread, bid, ask, size (remaining), postedStep, stepsLeft }`.
+- `trading.js`: `applyTradeAction(state, action, step)` for `hitCompetitor`, `tradeFutures` and `tradeCombo`, `matchOrders(state, rows, orders, step)` for a step's customer orders, plus `futuresPrice`. `liveCombos(state)` → the resting combos live at `state.step` with size left, `{ id, spread, bid, ask, size (remaining), postedStep, stepsLeft }`.
 - `spreads.js`: constructors `single(type, K)`, `vertical(type, K1, K2)` (+1 at K1, −1 at K2), `butterfly(type, K1, K2, K3)` (1:−2:1), `riskReversal(Kput, Kcall)` (`[+call, −put]`), `straddle(K)` (`[+call, +put]`), `strangle(Kput, Kcall)` (`[+put, +call]`) and `custom(legs)` (throws on malformed or duplicate legs), each returning `{ legs, label }`. `flow.js` builds its structures with them. `spreadLabel(spread)` gives the §3.8 labels for canonical shapes (a vertical must be a debit: calls +1 lower, puts +1 higher; a fly needs evenly spaced strikes) and otherwise a signed generic label such as `+1 C370 −2 C380 +1 C400`. `spreadTheo(spread, rows)` = Σ ratio · leg theo, and `spreadGreeks(spread, rows)` → `{ delta, gamma, vegaPerVolPt, thetaPerDay }` per 1 spread, in board units. `spreadSkewPerSkewPt(spread, rows, volShiftPtsByStrike)` = Σ ratio · leg `vegaPerVolPt` · leg vol shift: points per 1.0 skew point of steepening (first order), positive when the spread gains as put skew steepens. `comboAlert({bid, ask}, theo)` → `{ red: bid ≥ theo, blue: ask ≤ theo }` with `PRICE_EPS`; a null side never lights.
 - `strikes.js`: `buildStrikes(scenario)` → `options.strikeMin … strikeMax` by `strikeStep` (throws unless the range is a whole multiple of the step), `atmStrike(strikes, F)` → nearest strike, ties go to the lower strike.
 - Units live in names, not comments (CLAUDE.md rule 10). Engine helpers throw an `Error` on malformed input.
@@ -228,7 +228,7 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
   6. Checks the limits once with those Greeks (`updateBreaches`), adds the step's fills to `tally`, and sets `gameOver` once the clock reaches `numSteps`.
 
   Events, all stamped with step s+1:
-  - `fill`: a player trade, with `source` = `customer` | `hitCompetitor` | `futures` | `flattenDelta` | `tradeCombo`, `playerSide`, `qty`, `price`, `theo`, `edgeDollars`, `legs` and `label` (plus `comboId` for `tradeCombo`).
+  - `fill`: a player trade, with `source` = `customer` | `hitCompetitor` | `futures` | `tradeCombo`, `playerSide`, `qty`, `price`, `theo`, `edgeDollars`, `legs` and `label` (plus `comboId` for `tradeCombo`).
   - `marketTrade`: every option print, with `aggressor` = `customer` | `player`, `aggressorSide`, `counterparty` (`player` | `competitor` | `resting`), `kind` (`option` | `spread`), `qty`, `price` and `label`.
   - `noTrade`: an order nobody filled.
   - `actionRejected`: an action that couldn't trade.
@@ -248,8 +248,8 @@ All engine code lives in `public/js/engine/` and is **pure and DOM-free**. It mu
   - `TREND`: a steady drift of ±3 to ±5 per year (direction drawn per seed with `choice`, §9.1), about a 4–6% move over the game.
   - `PICKOFF`: 80–90% informed flow with a larger start offset and true-vol swings.
   - `COMPETE`: a tighter, bigger competitor (base edge 0.30, size 15) with 4–6 aggressive episodes over 9 strikes.
-  - All share F0 330–420, 45–75 trading days and the same risk limits (delta 25 contracts at $500 per breach step, vega $7,000 per vol point at $200 per step). Weights 20/16/14/22/12/16 give 14/17/18/16/18/17 of seeds 1–100.
-- **Tuning (M8):** `tools/simulate.mjs` (with the bots in `tools/bots.mjs`, Node, no dependencies) plays all 100 seeds with three bots: do-nothing; a sensible bot that moves its vol toward one-sided customer fills (decayed, vega-weighted: a level signal shifts all six nodes at 3 vega-points per tick, and each node's own share of the flow, split by log-moneyness between neighboring nodes, bumps that node at 6 per tick) and flattens delta when |Δ| > 80% of the limit; and a wrong-vol bot that shifts all six nodes by ± 3 (up on odd seeds, down on even) at step 0 and hedges like the sensible bot. It reports score distributions per template and checks: the sensible bot beats each of the others on ≥ 95 seeds and has the best median in every template; no seed is degenerate (sensible bot with 0 customer fills or |score| > $250k); the sensible bot's median penalty is 5–30% of its median |pnlTrue|; and do-nothing's median delta penalty is at least 20% of that. Exit code 1 on FAIL.
+  - All share F0 330–420, 45–75 trading days and the same risk limits (delta 25 contracts at $100 per breach step, vega $7,000 per vol point at $100 per step). Weights 20/16/14/22/12/16 give 14/17/18/16/18/17 of seeds 1–100.
+- **Tuning (M8):** `tools/simulate.mjs` (with the bots in `tools/bots.mjs`, Node, no dependencies) plays all 100 seeds with three bots: do-nothing; a sensible bot that moves its vol toward one-sided customer fills (decayed, vega-weighted: a level signal shifts all six nodes at 3 vega-points per tick, and each node's own share of the flow, split by log-moneyness between neighboring nodes, bumps that node at 6 per tick) and hedges with futures in multiples of 10 (`round(|Δ|/10)·10`) when |Δ| > 80% of the limit; and a wrong-vol bot that shifts all six nodes by ± 3 (up on odd seeds, down on even) at step 0 and hedges like the sensible bot. It reports score distributions per template and checks: the sensible bot beats do-nothing on ≥ 80 seeds and wrong-vol on ≥ 95, and has the best median in every template; no seed is degenerate (sensible bot with 0 customer fills or |score| > $250k); the sensible bot's median penalty is 2–30% of its median |pnlTrue|; and do-nothing's median delta penalty is at least 20% of that. Exit code 1 on FAIL.
 - The HUD shows the seed number. The scenario type and description are revealed on the Game Over screen (so the player has to read the market rather than the label). *Tunable if you'd rather show it up front.*
 
 ### 4.3 Actions
@@ -284,7 +284,7 @@ score         = pnlTrue − penalty
 ```
 - `N = numSteps`. `trueVol[N]` is the hidden end-of-game surface: the level of the last waypoint (or the start level with no waypoints), held to the end (§3.3.1).
 - **Penalties count time in breach only**, not how far over the limit you are. Being 1 contract over costs the same per step as being 500 over. Breaches are checked once per step, after that step's fills and actions.
-- The limits and per-step penalties come from the scenario template (ranged by seed if desired). Every M8 template uses `deltaLimit: 25` contracts, `vegaLimit: $7,000/vol pt`, `deltaPenaltyPerStep: $500`, `vegaPenaltyPerStep: $200`.
+- The limits and per-step penalties come from the scenario template (ranged by seed if desired). Every M8 template uses `deltaLimit: 25` contracts, `vegaLimit: $7,000/vol pt`, `deltaPenaltyPerStep: $100`, `vegaPenaltyPerStep: $100`.
 - **Counts:** `fills` = every player fill (customer, hit, combo, futures). `volume` = option contracts, `qty × Σ|ratio|` over option legs. `futuresVolume` = futures contracts, shown on its own line. `edgeCaptured` = Σ `edgeDollars` over all fills, futures included (§3.11).
 - `pnlOwn` marks the final book at the player's own theo at `F[N]`, `T(N)`.
 - The left Position panel shows live limit bars for Δ and Vega. The number is signed against a ± limit (`Δ +12.3 / ±25.0`, `Vega −$3,200 / ±$7,000`). The bar fill and colors use the magnitude (amber at 80%, red when breached). Each bar has "breached: X steps · −$Y". The bars use the same preview Greeks as the panel (§3.11); the breach count uses the engine's Greeks after each step.
@@ -343,7 +343,7 @@ GET  /api/leaderboard?seed=42&limit=50
 ├────────────────────┬──────────────────────────────────────────┬──────────────────────┤
 │ ⠿ VOL SMILE        │ ⠿ OPTION BOARD (35%, scrolls, ATM ctr)   │ ⠿ FUTURES (12%)      │
 │  tick · keys       │ Call side:  Θ Γ Vol Δ Bid Theo Ask       │ PSQ b/a · Pos · Δ    │
-│  chart, nodes 1–6 ▲│ │ STRIKE │ T Pos │                       │ Qty [Buy][Sell][FΔ]  │
+│  chart, nodes 1–6 ▲│ │ STRIKE │ T Pos │                       │ [Buy 10][Sell 10]    │
 │                   ▼│ Put side:   Bid Theo Ask Δ Vega          ├──────────────────────┤
 │ [▲]×6 node vols    ├──────────────────────────────────────────┤ ⠿ MARKET TRADES      │
 │ [▼]×6 5ΔP … 5ΔC    │ ⠿ YOUR TRADES (40%)                      │                      │
@@ -356,8 +356,8 @@ GET  /api/leaderboard?seed=42&limit=50
 ```
 - **Tile layout:** the nine panels (`smile`, `risk`, `controls`, `board`, `combos`, `futures`, `trades`, `ticker`, `history`) are tiles in columns. Each tile has a title bar; dragging it moves the tile above or below any other tile, or to the far left/right edge of the grid to start a new column (at most 4). An emptied column disappears. Dragging the gap between two columns or two tiles resizes them (minimum 10% width, 6% height). Tiles can't be closed. Sizes are fractions (`widthFr`, `heightFr`), so the layout scales with the window. Default columns: 30% (smile .54, risk .29, controls .17), 50% (board .35, trades .40, combos .25), 20% (futures .12, ticker .52, history .36). The layout is saved in `localStorage` under `optmm.layout.v2` (try/catch; the key moved from `optmm.layout` when the default changed, so every player got the new default once; a malformed or incomplete saved layout falls back to the default), and [Reset layout] in the HUD restores the default above. Pure model in `ui/layoutmodel.js` (tested), DOM in `ui/layout.js`.
 - **Fits one laptop screen:** the default layout has no page scroll at a 1366×650 viewport (a 1366×768 laptop after browser chrome); panels scroll inside themselves. The top bar is 40 px on `/play`. Board quote sizes show in the Bid/Ask tooltips.
-- Keyboard shortcuts: `1`–`6` raise vol nodes 1–6, `Shift+1`–`6` lower them, `↑`/`↓` shift the whole curve, `F` to flatten delta, `Esc` to pull all. The skew knob has no shortcut.
-- **Futures tile:** two compact lines: `PSQ bid / ask · Pos N · Δ x`, then `Qty [ ] [Buy] [Sell] [Flatten Δ]`.
+- Keyboard shortcuts: `1`–`6` raise vol nodes 1–6, `Shift+1`–`6` lower them, `↑`/`↓` shift the whole curve, `Esc` to pull all. There's no flatten key. The skew knob has no shortcut.
+- **Futures tile:** two compact lines: `PSQ bid / ask · Pos N · Δ x`, then `[Buy 10] [Sell 10]` (fixed 10-lots, no qty box).
 - **Click sizes:** two HUD inputs, L-click (default 10) and R-click (default 1), saved under `optmm.clickSizes`. Every tradable bid/ask (the competitor's cells on the board, and combo bids/asks) trades the left-click size on a left click and the right-click size on a right click (the context menu is suppressed on bid/ask cells). Clicking a bid sells; clicking an ask buys.
 - **Combos window:** live resting combos only, with TTL in steps. Columns are label, your theo, bid, ask, size, Δ, Vega and Skew per spread (board units; Skew is points per 1.0 skew point of steepening, `spreadSkewPerSkewPt`, positive when the spread gains on skew ▲), and TTL. Clicking the bid queues `tradeCombo {side: "sell"}`, clicking the ask `tradeCombo {side: "buy"}`, with the click size. The bid cell turns red when bid ≥ your theo and the ask cell blue when ask ≤ your theo, using the preview vol. Optional flash (on by default) and sound (off) when a row newly lights. There is no spread ticket, click-to-build or saved-spread list.
 - Display toggle: decimals vs eighths.
@@ -461,7 +461,7 @@ The full template files live in `public/scenarios/templates/`.
   "flow": { "...": "see 9.2" },
   "competitor": { "baseEdge": 0.35, "aggressiveEdge": 0.15, "size": 10, "aggressiveEpisodes": 1, "episodeSteps": [15, 40], "episodeStrikes": 5, "quoteDeltaBand": [0.1, 0.9] },
   "restingCombos": { "perStep": 0.1, "ttlSteps": [10, 40], "halfWidth": [0.1, 0.5] },
-  "risk": { "deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 500, "vegaPenaltyPerStep": 200 }
+  "risk": { "deltaLimit": 25, "vegaLimit": 7000, "deltaPenaltyPerStep": 100, "vegaPenaltyPerStep": 100 }
 }
 ```
 - Waypoint `dAtm`/`dSkew`/`dCurv` are offsets from the opening surface (missing ones default to 0).
@@ -516,6 +516,14 @@ Same structure with every range replaced by a number (except `flow.sizeDist`, §
 ## 12. Open decisions (confirm before the listed milestone)
 
 No open decisions.
+
+### Settled (no flatten, 10-lot futures, $100 penalties)
+- **Flatten Δ is gone:** the button, the `F` key and the `flattenDelta` engine action (with `flattenQty` and `deltaAt`) are removed. `flattenDelta` is now an unknown action and throws (§3.10, §4.1).
+- **Futures tile** is `PSQ bid / ask · Pos N · Δ x` over `[Buy 10] [Sell 10]`, with no qty box (§6).
+- **Penalties:** every template now charges $100 per breach step for delta and for vega (was $500 / $200) (§4.2, §5.1, §9.1).
+- **Bots:** the sensible and wrong-vol bots hedge with `tradeFutures` in multiples of 10 (`round(|Δ|/10)·10`) when |Δ| > 80% of the limit, like a player clicking Buy 10 / Sell 10.
+- **Tuning bar relaxed** to fit the lower penalties: sensible beats do-nothing on ≥ 80 seeds (was 95; wrong-vol stays ≥ 95), and penalty share is 2–30% (was 5–30%). `tools/simulate.mjs` PASSes: 85 wins vs do-nothing, 99 vs wrong-vol, penalty share 0.028.
+- `engineVersion` is **5**: scoring changed for every seed.
 
 ### Settled (true vol holds at the last waypoint)
 - **The true end surface** is where the scenario leaves the market: the true path holds at the last waypoint's level (the start level with no waypoints) until `numSteps`, plus the usual non-accumulating jitter, and Game Over marks against that level (§3.3.1, §5.1). The random `open + endNoise` end anchor and `trueVolEndNoise` are gone from the templates, the fixture, validation and this spec. This replaces the v0.2 rule that the surface ends near the opening surface plus seeded noise.

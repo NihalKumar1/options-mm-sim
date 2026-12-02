@@ -14,6 +14,7 @@ export const SENSIBLE = {
   shrinkAfterBump: 0.2,
   maxTicksPerStep: 10,
   hedgeFractionOfLimit: 0.8,
+  futuresLot: 10,
   wrongAtmPts: 3,
 };
 
@@ -62,7 +63,10 @@ function customerFlowSignal(state, events) {
 
 function hedgeActions(state) {
   const limit = state.scenario.risk.deltaLimit * SENSIBLE.hedgeFractionOfLimit;
-  return Math.abs(state.greeks.deltaContracts) > limit ? [{ type: "flattenDelta" }] : [];
+  const delta = state.greeks.deltaContracts;
+  const qty = Math.round(Math.abs(delta) / SENSIBLE.futuresLot) * SENSIBLE.futuresLot;
+  if (Math.abs(delta) <= limit || qty === 0) return [];
+  return [{ type: "tradeFutures", payload: { side: delta > 0 ? "sell" : "buy", qty } }];
 }
 
 function ticksFor(signal, threshold) {
@@ -137,7 +141,7 @@ export function playGame({ seed, scenario, tape }, kind) {
     for (const event of result.events) {
       if (event.type !== "fill") continue;
       if (event.source === "customer") customerFills += 1;
-      if (event.source === "flattenDelta") hedges += 1;
+      if (event.source === "futures") hedges += 1;
     }
     state = result.state;
     bot.observe(state, result.events);

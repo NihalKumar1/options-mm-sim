@@ -294,13 +294,14 @@ test("trade actions are validated by applyAction and leave the player state unch
   const valid = [
     { type: "hitCompetitor", payload: { strike: 370, type: "put", side: "sell", size: 10 } },
     { type: "tradeFutures", payload: { side: "buy", qty: 3 } },
-    { type: "flattenDelta" },
   ];
   for (const action of valid) {
     assert.ok(isTradeAction(action.type));
     assert.equal(applyAction(state, action, TICK), state);
   }
   assert.equal(isTradeAction("bumpVol"), false);
+  assert.equal(isTradeAction("flattenDelta"), false);
+  assert.throws(() => applyAction(state, { type: "flattenDelta" }, TICK), /unknown action type flattenDelta/);
   assert.throws(() => applyAction(state, { type: "hitCompetitor", payload: { strike: 370, type: "put", side: "lift", size: 10 } }, TICK), /side/);
   assert.throws(() => applyAction(state, { type: "hitCompetitor", payload: { strike: "x", type: "put", side: "buy", size: 10 } }, TICK), /strike/);
   assert.throws(() => applyAction(state, { type: "tradeFutures", payload: { side: "buy", qty: -1 } }, TICK), /qty/);

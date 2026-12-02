@@ -14,7 +14,6 @@ const SOURCE_TITLES = {
   customer: "A customer order traded on your quote",
   hitCompetitor: "You traded on the competitor's quote",
   futures: "Futures hedge",
-  flattenDelta: "Flatten Δ futures hedge",
   tradeCombo: "You traded a resting combo quote",
 };
 

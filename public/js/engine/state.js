@@ -3,7 +3,7 @@ import { nodeCurve, nodesFromQuadratic, bumpNode } from "./nodecurve.js";
 
 const TYPES = ["call", "put"];
 const SIDES = ["buy", "sell"];
-const TRADE_ACTIONS = ["hitCompetitor", "tradeFutures", "flattenDelta", "tradeCombo"];
+const TRADE_ACTIONS = ["hitCompetitor", "tradeFutures", "tradeCombo"];
 
 export function isTradeAction(type) {
   return TRADE_ACTIONS.includes(type);
@@ -133,8 +133,6 @@ export function applyAction(playerState, action, optionTick) {
     case "tradeFutures":
       requireOneOf("tradeFutures: side", payload.side, SIDES);
       requirePositiveSize("tradeFutures: qty", payload.qty);
-      return playerState;
-    case "flattenDelta":
       return playerState;
     case "tradeCombo":
       requirePositiveSize("tradeCombo: comboId", payload.comboId);

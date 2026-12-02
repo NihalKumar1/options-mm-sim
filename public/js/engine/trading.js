@@ -1,7 +1,6 @@
 import { black76, roundToTick } from "./pricing.js";
 import { nodeVolDecimalAt } from "./nodecurve.js";
-import { quoteBoard } from "./state.js";
-import { applyFill, aggregateGreeks } from "./positions.js";
+import { applyFill } from "./positions.js";
 import { bookFromBoard, bookFromQuotes, quotesFromBook, bookQuote, matchOrder, consumeFill } from "./matching.js";
 
 function opposite(side) {
@@ -75,23 +74,6 @@ function tradeFutures(ctx, side, qty, step, source) {
   return { ctx: { ...ctx, positions: applyFill(ctx.positions, trade, options.multiplier) }, events: [event] };
 }
 
-export function deltaAt(ctx) {
-  const { time, options } = ctx.scenario;
-  const rows = quoteBoard(ctx.player, ctx.F, ctx.tYears, time.rate, ctx.strikes, options.optionTick);
-  return aggregateGreeks(ctx.positions, rows, ctx.F, options.multiplier).deltaContracts;
-}
-
-export function flattenQty(deltaContracts) {
-  const qty = Math.round(-deltaContracts);
-  return qty === 0 ? 0 : qty;
-}
-
-function flattenDelta(ctx, action, step) {
-  const qty = flattenQty(deltaAt(ctx));
-  if (qty === 0) return rejected(ctx, step, action, "Delta is already flat");
-  return tradeFutures(ctx, qty > 0 ? "buy" : "sell", Math.abs(qty), step, "flattenDelta");
-}
-
 export function liveCombos(ctx) {
   const { tape, step, comboUsed, scenario } = ctx;
   const maxTtlSteps = scenario.restingCombos.ttlSteps[1];
@@ -141,7 +123,6 @@ export function applyTradeAction(ctx, action, step) {
     case "hitCompetitor": return hitCompetitor(ctx, action, step);
     case "tradeCombo": return tradeCombo(ctx, action, step);
     case "tradeFutures": return tradeFutures(ctx, action.payload.side, action.payload.qty, step, "futures");
-    case "flattenDelta": return flattenDelta(ctx, action, step);
     default: throw new Error(`applyTradeAction: unknown trade action ${action.type}`);
   }
 }

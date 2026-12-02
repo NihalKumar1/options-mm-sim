@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateScenario } from "../../public/js/engine/scenario.js";
 import { buildTape } from "../../public/js/engine/tape.js";
-import { initState, step, stateHash, isFinished, boardRows, applyPlayerActions } from "../../public/js/engine/engine.js";
+import { initState, step, stateHash, isFinished, boardRows } from "../../public/js/engine/engine.js";
 import { roundToTick } from "../../public/js/engine/pricing.js";
 import { aggregateGreeks, marksFromBoard, pnl } from "../../public/js/engine/positions.js";
-import { applyTradeAction, matchOrders, deltaAt, flattenQty, futuresPrice } from "../../public/js/engine/trading.js";
+import { applyTradeAction, matchOrders, futuresPrice } from "../../public/js/engine/trading.js";
 import { atmStrike } from "../../public/js/engine/strikes.js";
 import { nodesFromQuadratic } from "../../public/js/engine/nodecurve.js";
 import { loadTemplates, clone, bumpNode, shiftAll } from "./helpers.js";
@@ -85,39 +85,8 @@ test("hitCompetitor where the competitor does not quote is rejected without thro
   assert.deepEqual(result.state.positions.calls, {});
 });
 
-test("flattenDelta brings delta within ±0.5 at the price it trades on", () => {
-  const start = initState(scenario, tape);
-  const K = atmStrike(start.strikes, start.F);
-  for (const qty of [37, -23, 3]) {
-    const ctx = { ...start, positions: { calls: { [K]: qty }, puts: { [K + start.scenario.options.strikeStep]: 11 }, futures: 4, cash: 0 } };
-    const before = deltaAt(ctx);
-    const { ctx: after, events } = applyTradeAction(ctx, { type: "flattenDelta" }, 1);
-    assert.ok(Math.abs(deltaAt(after)) <= 0.5, `delta ${deltaAt(after)} from ${before}`);
-    assert.equal(events[0].source, "flattenDelta");
-    assert.equal(after.positions.futures - 4, flattenQty(before));
-  }
-});
-
-test("flattenDelta rounds to the nearest whole contract and rejects when already flat", () => {
-  assert.equal(flattenQty(2.4), -2);
-  assert.equal(flattenQty(-2.6), 3);
-  assert.equal(flattenQty(2.5), -2);
-  assert.equal(flattenQty(0.3), 0);
-  const start = initState(scenario, tape);
-  const result = step(start, [PULL, { type: "flattenDelta" }]);
-  assert.equal(eventsOf(result, "actionRejected")[0].reason, "Delta is already flat");
-});
-
-test("flattenDelta after a vol bump in the same queue uses the bumped vol", () => {
-  const start = initState(scenario, tape);
-  const K = atmStrike(start.strikes, start.F) + 3 * scenario.options.strikeStep;
-  const withPosition = { ...start, positions: { calls: { [K]: 200 }, puts: {}, futures: 0, cash: 0 } };
-  const bumped = { ...withPosition, player: applyPlayerActions(start.player, shiftAll(5), optionTick) };
-  const result = step(withPosition, [PULL, ...shiftAll(5), { type: "flattenDelta" }]);
-  const [fill] = eventsOf(result, "fill").filter((e) => e.source === "flattenDelta");
-  const expected = flattenQty(deltaAt(bumped));
-  assert.notEqual(expected, flattenQty(deltaAt(withPosition)));
-  assert.equal(fill.playerSide === "buy" ? fill.qty : -fill.qty, expected);
+test("flattenDelta is no longer an action", () => {
+  assert.throws(() => step(initState(scenario, tape), [{ type: "flattenDelta" }]), /unknown action type flattenDelta/);
 });
 
 test("matching depletes the player's quote within a step and refreshes it next step", () => {
@@ -173,8 +142,8 @@ test("replay with trading actions: identical hashes, and the trades happened", (
   const script = {
     1: [{ type: "hitCompetitor", payload: { strike: quote.strike, type: quote.type, side: "sell", size: quote.bidSize } }],
     20: [futures("buy", 5)],
-    90: [{ type: "flattenDelta" }],
-    91: [...shiftAll(-0.5), { type: "flattenDelta" }],
+    90: [futures("sell", 10)],
+    91: [...shiftAll(-0.5), futures("buy", 10)],
   };
   const play = () => {
     let state = initState(scenario, tape);
