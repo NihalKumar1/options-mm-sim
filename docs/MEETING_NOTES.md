@@ -11,7 +11,7 @@ About 10 minutes: 2 to explain, 5 to play, 3 for results.
 1. **Announce the seed:** "Everyone go to **ommsim.psuquants.com/play?seed=42**" (or open the site, type 42 in the seed box and press Go). Laptops only; the board needs a window at least 1280 px wide.
 2. **Quick rules (one minute):**
    - Your quotes are live on every strike. Lifted on offers = vol too low (Q raises ATM); hit on bids = vol too high (A lowers it).
-   - Keep |Δ| under 25 and |Vega| under $7,000. **F** flattens delta. Every second over a limit costs money.
+   - Keep |Δ| under 25 and |Vega| under $7,000. Hedge delta with the **Buy 10 / Sell 10** futures buttons (no auto-flatten). Every second over a limit costs $100.
    - At the end your book is marked at the hidden true vol.
 3. **Start together:** everyone presses **Start** (or Space) on "go". A game is 5 minutes. Pausing is allowed, but it puts you behind the room.
 4. **At Game Over:** type your name and hit **[Post score]**. Each run can be posted once, and the board keeps each name's best score, so retries are fine.

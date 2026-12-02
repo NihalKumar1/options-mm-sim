@@ -329,16 +329,6 @@ button.danger { background: #8a2b2b; }
 .futures-row button { padding: 1px 7px; font-size: 12px; }
 .futures-row button.buy { color: var(--offer); }
 .futures-row button.sell { color: var(--bid); }
-.futures-qty-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
-.panel input.futures-qty {
-  width: 44px;
-  padding: 1px 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--navy);
-  color: var(--text);
-  font: 13px var(--mono);
-}
 .futures-position { color: var(--muted); }
 
 .popover {

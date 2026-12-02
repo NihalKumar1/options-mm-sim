@@ -152,7 +152,7 @@ test("finalScore throws before the game is over", () => {
 const SCRIPT = {
   3: [{ type: "bumpVol", payload: { node: 2, deltaPts: 0.3 } }, { type: "bumpVol", payload: { node: 3, deltaPts: 0.3 } }],
   20: [{ type: "tradeFutures", payload: { side: "buy", qty: 15 } }],
-  90: [{ type: "flattenDelta" }],
+  90: [{ type: "tradeFutures", payload: { side: "sell", qty: 10 } }],
   150: [{ type: "bumpVol", payload: { node: 0, deltaPts: 0.4 } }, { type: "bumpVol", payload: { node: 5, deltaPts: -0.4 } }],
   210: [{ type: "setEdge", payload: { edge: 0.15 } }],
 };

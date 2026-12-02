@@ -23,8 +23,8 @@ const ACTION_SCRIPT = {
   121: [{ type: "requote" }, bump(1, 0.05)],
   250: [{ type: "setQuoteSize", payload: { size: 7 } }],
   30: [{ type: "tradeFutures", payload: { side: "buy", qty: 4 } }],
-  60: [hitFirstCompetitor(59), { type: "flattenDelta" }],
-  200: [{ type: "flattenDelta" }, { type: "tradeFutures", payload: { side: "sell", qty: 2 } }],
+  60: [hitFirstCompetitor(59), { type: "tradeFutures", payload: { side: "sell", qty: 10 } }],
+  200: [{ type: "tradeFutures", payload: { side: "buy", qty: 10 } }, { type: "tradeFutures", payload: { side: "sell", qty: 2 } }],
 };
 
 function hitFirstCompetitor(atStep) {

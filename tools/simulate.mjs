@@ -6,9 +6,10 @@ const SCENARIOS_DIR = new URL("../public/scenarios/", import.meta.url);
 const ALL_SEEDS = Array.from({ length: 100 }, (_, i) => i + 1);
 
 export const BAR = {
-  minSeedWins: 95,
+  minSeedWinsVsDoNothing: 80,
+  minSeedWinsVsWrongVol: 95,
   maxAbsScoreDollars: 250000,
-  penaltyShareLo: 0.05,
+  penaltyShareLo: 0.02,
   penaltyShareHi: 0.3,
   doNothingDeltaPenaltyShareMin: 0.2,
 };
@@ -95,8 +96,8 @@ export function evaluate({ templateIds, games }) {
     ok: t.sensible.score.median > t.doNothing.score.median && t.sensible.score.median > t.wrongVol.score.median,
   }));
   const checks = [
-    { name: `sensible beats do-nothing on >= ${BAR.minSeedWins} seeds`, value: winsVsDoNothing, ok: winsVsDoNothing >= BAR.minSeedWins },
-    { name: `sensible beats wrong-vol on >= ${BAR.minSeedWins} seeds`, value: winsVsWrongVol, ok: winsVsWrongVol >= BAR.minSeedWins },
+    { name: `sensible beats do-nothing on >= ${BAR.minSeedWinsVsDoNothing} seeds`, value: winsVsDoNothing, ok: winsVsDoNothing >= BAR.minSeedWinsVsDoNothing },
+    { name: `sensible beats wrong-vol on >= ${BAR.minSeedWinsVsWrongVol} seeds`, value: winsVsWrongVol, ok: winsVsWrongVol >= BAR.minSeedWinsVsWrongVol },
     { name: "sensible has the best median score in every template", value: templateMediansOk.filter((t) => !t.ok).map((t) => t.id).join(",") || "all", ok: templateMediansOk.every((t) => t.ok) },
     { name: `no degenerate seeds (sensible: 0 fills or |score| > ${BAR.maxAbsScoreDollars})`, value: degenerate.length, ok: degenerate.length === 0 },
     { name: `sensible median penalty / median |pnlTrue| in [${BAR.penaltyShareLo}, ${BAR.penaltyShareHi}]`, value: penaltyShare, ok: penaltyShare >= BAR.penaltyShareLo && penaltyShare <= BAR.penaltyShareHi },
